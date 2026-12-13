@@ -39,7 +39,8 @@ import { AddToShelfSheet } from '@/ui/AddToShelfSheet';
 import { budgetTracker } from '@/lib/budgetTracker';
 import { useDatabase } from '@/offline/db';
 import { OfflineRepository } from '@/offline/repository';
-import { useRemote } from '@/lib/useRemote';
+import { loadErrorSubtitle, stateForError, useRemote } from '@/lib/useRemote';
+import { previewFromParams } from '@/lib/workPreview';
 import { encodeShareOptions, type ShareOption } from '@/lib/shareCard';
 import { RemoteStatus } from '@/ui/RemoteStatus';
 import {
@@ -112,7 +113,7 @@ function Section({
 }
 
 export default function WorkScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, ...previewParams } = useLocalSearchParams<{ id: string; title?: string; cover?: string; author?: string }>();
   const { user } = useSession();
   const [reportTarget, setReportTarget] = useState<ReportTarget | null>(null);
   const { promptAuth } = useActionGate();
@@ -134,6 +135,22 @@ export default function WorkScreen() {
   const [descExpanded, setDescExpanded] = useState(false);
   const [activeTab, setActiveTab] = useState<'reviews' | 'editions' | 'history'>('reviews');
   const [shelfSheetVisible, setShelfSheetVisible] = useState(false);
+
+  // Whether this book is already muted: the mutes list is the only place the
+  // API says so (LA-04 D9). A failure leaves "Mute"; muting again is harmless.
+  useEffect(() => {
+    if (!user || !id) return;
+    let active = true;
+    api
+      .getMutes()
+      .then((res) => {
+        if (active) setIsMuted(res.works.some((w) => w.id === id));
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [user?.id, id]);
 
   const handleMuteBook = async () => {
     if (!work) return;
@@ -162,6 +179,8 @@ export default function WorkScreen() {
   const [reviewsList, setReviewsList] = useState<Review[]>([]);
   const [reviewsTotal, setReviewsTotal] = useState(0);
   const [reviewsLoading, setReviewsLoading] = useState(false);
+  // A failed load is not "no reviews yet" (LA-04).
+  const [reviewsFailed, setReviewsFailed] = useState<ReturnType<typeof stateForError> | null>(null);
   const [reviewSort, setReviewSort] = useState<'friends' | 'likes' | 'newest' | 'highest' | 'lowest'>('friends');
   const [ratingFilter, setRatingFilter] = useState<number | null>(null);
   const [revealedSpoilers, setRevealedSpoilers] = useState<Set<string>>(new Set());
@@ -169,6 +188,7 @@ export default function WorkScreen() {
   const loadReviews = async () => {
     if (!id) return;
     setReviewsLoading(true);
+    setReviewsFailed(null);
     try {
       const res = await api.client.getWorkReviews(id, {
         sort: reviewSort,
@@ -176,8 +196,8 @@ export default function WorkScreen() {
       });
       setReviewsList(res.data);
       setReviewsTotal(res.total);
-    } catch {
-      // Ignore
+    } catch (err) {
+      setReviewsFailed(stateForError(err));
     } finally {
       setReviewsLoading(false);
     }
@@ -251,7 +271,14 @@ export default function WorkScreen() {
   }, [ackKey, work?.content_warning]);
 
   if (remote.state !== 'ready' || !work) {
-    return <RemoteStatus remote={remote} noun="book" onRetry={() => void remote.reload()} />;
+    return (
+      <RemoteStatus
+        remote={remote}
+        noun="book"
+        onRetry={() => void remote.reload()}
+        preview={remote.state === 'loading' ? previewFromParams(previewParams) : null}
+      />
+    );
   }
 
   if (work.content_warning && acknowledged !== true) {
@@ -843,6 +870,12 @@ export default function WorkScreen() {
               {/* Reviews List: ruled rows */}
               {reviewsLoading ? (
                 <SkeletonList rows={3} lead="avatar" style={{ paddingHorizontal: 0 }} />
+              ) : reviewsFailed && reviewsList.length === 0 ? (
+                <EmptyState
+                  title="Couldn’t load reviews"
+                  subtitle={loadErrorSubtitle(reviewsFailed)}
+                  action={<Button label="Try again" variant="secondary" onPress={() => void loadReviews()} />}
+                />
               ) : reviewsList.length === 0 ? (
                 <EmptyState
                   title="No reviews yet"

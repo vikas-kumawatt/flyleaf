@@ -23,10 +23,12 @@ import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { api, type Review } from '@/lib/api';
 import { useSession } from '@/lib/session';
+import { stateForError } from '@/lib/useRemote';
+import { RemoteStatus } from '@/ui/RemoteStatus';
 import { ReportSheet, type ReportTarget } from '@/ui/ReportSheet';
 import { useActionGate } from '@/ui/ActionGate';
 import { useOfflineSync } from '@/offline/sync';
-import { Cover, Screen, Stars, Txt, sheet, Skeleton } from '@/ui/components';
+import { Button, Cover, EmptyState, Screen, Stars, Txt, sheet, Skeleton } from '@/ui/components';
 import { radius, space, useTheme } from '@/ui/tokens';
 
 export default function ReviewDetailScreen() {
@@ -41,6 +43,9 @@ export default function ReviewDetailScreen() {
 
   const [review, setReview] = useState<Review | null>(null);
   const [loading, setLoading] = useState(true);
+  // Inline, not an Alert: a 404 says the review is gone, anything else can be retried (LA-04).
+  const [failed, setFailed] = useState<ReturnType<typeof stateForError> | null>(null);
+  const [retry, setRetry] = useState(0);
   const [spoilerRevealed, setSpoilerRevealed] = useState(false);
   const [liked, setLiked] = useState(false);
   const [likeCount, setLikeCount] = useState(0);
@@ -49,7 +54,12 @@ export default function ReviewDetailScreen() {
   useEffect(() => {
     let mounted = true;
     async function loadReview() {
-      if (!id) return;
+      if (!id) {
+        setFailed('missing');
+        setLoading(false);
+        return;
+      }
+      setFailed(null);
       try {
         const data = await api.client.getReview(id);
         if (mounted && data) {
@@ -57,12 +67,8 @@ export default function ReviewDetailScreen() {
           setLiked(data.viewer_has_liked);
           setLikeCount(data.like_count);
         }
-      } catch (err: any) {
-        if (mounted) {
-          Alert.alert('Not found', 'This review could not be found or has been removed.', [
-            { text: 'OK', onPress: () => router.back() },
-          ]);
-        }
+      } catch (err) {
+        if (mounted) setFailed(stateForError(err));
       } finally {
         if (mounted) setLoading(false);
       }
@@ -71,7 +77,7 @@ export default function ReviewDetailScreen() {
     return () => {
       mounted = false;
     };
-  }, [id]);
+  }, [id, retry]);
 
   const handleToggleLike = async () => {
     if (!review) return;
@@ -135,6 +141,31 @@ export default function ReviewDetailScreen() {
       },
     ]);
   };
+
+  // A deleted review is a tombstone, in the PRD's words (§6.26, LA-04 D4).
+  if (!loading && !review && failed === 'missing') {
+    return (
+      <Screen>
+        <EmptyState
+          title="This review was removed"
+          action={<Button label="Go back" variant="secondary" onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))} />}
+        />
+      </Screen>
+    );
+  }
+
+  if (!loading && !review && failed) {
+    return (
+      <RemoteStatus
+        remote={{ state: failed }}
+        noun="review"
+        onRetry={() => {
+          setLoading(true);
+          setRetry((n) => n + 1);
+        }}
+      />
+    );
+  }
 
   if (loading || !review) {
     return (

@@ -41,17 +41,20 @@ export default function DeleteAccountScreen() {
   const remove = async () => {
     setDeleting(true);
     setError(null);
+    let res: Awaited<ReturnType<typeof api.deleteAccount>>;
     try {
-      const res = await api.deleteAccount(password);
-      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-      await signOut();
-      router.replace('/(tabs)/profile' as any);
-      Alert.alert('Account deleted', deletedMessage(res.purgeAfter));
+      res = await api.deleteAccount(password);
     } catch (err) {
       setError(deleteErrorMessage(err));
-    } finally {
       setDeleting(false);
+      return;
     }
+    // Deleted. Nothing after this point may say "Nothing was deleted" (LA-04 F17).
+    void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    await signOut().catch(() => {});
+    setDeleting(false);
+    router.replace('/(tabs)/profile' as any);
+    Alert.alert('Account deleted', deletedMessage(res.purgeAfter));
   };
 
   const confirm = () => {

@@ -27,6 +27,14 @@ function randomUUID(): string {
 
 // One user's view of the local store: reads are filtered to that user and
 // every queued write is theirs (audit 07, A-07-002).
+/** Finishing or stopping a read this phone does not have (LA-04 D5). */
+export class ReadNotFoundError extends Error {
+  constructor(readId: string) {
+    super(`No read ${readId} on this phone`);
+    this.name = 'ReadNotFoundError';
+  }
+}
+
 export class OfflineRepository {
   private queue: MutationQueue;
 
@@ -100,6 +108,15 @@ export class OfflineRepository {
   }
 
   /**
+   * Another account's read on this phone is not this account's to change
+   * (F19). A read this phone has not cached is left to the server to judge.
+   */
+  private async refuseOthersRead(readId: string, db: OfflineDatabase = this.db): Promise<void> {
+    const row = await db.getFirst<{ user_id: string }>(`SELECT user_id FROM reads WHERE id = ?`, [readId]);
+    if (row && row.user_id !== this.userId) throw new ReadNotFoundError(readId);
+  }
+
+  /**
    * Records progress with instant optimistic write to SQLite.
    * Never blocks on network roundtrip.
    */
@@ -117,6 +134,7 @@ export class OfflineRepository {
 
     await this.db.transaction(async (tx) => {
       readId = await this.resolveReadId(readId, tx);
+      await this.refuseOthersRead(readId, tx);
       // 1. Optimistic append to progress_events
       await tx.run(
         `INSERT INTO progress_events (id, read_id, at, page, percent, audio_seconds, minutes, note, client_event_id, synced)
@@ -132,8 +150,8 @@ export class OfflineRepository {
           started_at = COALESCE(started_at, ?),
           synced = 0,
           updated_at = ?
-         WHERE id = ?`,
-        [page, percent, localDate(), now, readId],
+         WHERE id = ? AND user_id = ?`,
+        [page, percent, localDate(), now, readId, this.userId],
       );
 
       // 3. Enqueue mutation
@@ -171,7 +189,7 @@ export class OfflineRepository {
 
     await this.db.transaction(async (tx) => {
       readId = await this.resolveReadId(readId, tx);
-      await tx.run(
+      const updated = await tx.run(
         `UPDATE reads SET
           status = 'finished',
           finished_at = ?,
@@ -182,7 +200,7 @@ export class OfflineRepository {
           percent = 100,
           synced = 0,
           updated_at = ?
-         WHERE id = ?`,
+         WHERE id = ? AND user_id = ?`,
         [
           finishedAt,
           opts.rating ?? null,
@@ -191,8 +209,11 @@ export class OfflineRepository {
           opts.visibility ?? null,
           now,
           readId,
+          this.userId,
         ],
       );
+      // No such read on this phone: queue nothing the server would refuse (LA-04 D5).
+      if (updated.rowsAffected === 0) throw new ReadNotFoundError(readId);
 
       await this.queue.enqueue('read', readId, 'finish_read', {
         finished_at: finishedAt,
@@ -234,7 +255,7 @@ export class OfflineRepository {
 
     await this.db.transaction(async (tx) => {
       readId = await this.resolveReadId(readId, tx);
-      await tx.run(
+      const updated = await tx.run(
         `UPDATE reads SET
           status = 'dnf',
           abandoned_at = ?,
@@ -244,7 +265,7 @@ export class OfflineRepository {
           visibility = COALESCE(?, visibility),
           synced = 0,
           updated_at = ?
-         WHERE id = ?`,
+         WHERE id = ? AND user_id = ?`,
         [
           abandonedAt,
           opts.abandonedPage ?? null,
@@ -253,8 +274,11 @@ export class OfflineRepository {
           opts.visibility ?? null,
           now,
           readId,
+          this.userId,
         ],
       );
+      // No such read on this phone: queue nothing the server would refuse (LA-04 D5).
+      if (updated.rowsAffected === 0) throw new ReadNotFoundError(readId);
 
       await this.queue.enqueue('read', readId, 'dnf_read', {
         abandoned_page: opts.abandonedPage ?? null,
@@ -470,6 +494,7 @@ export class OfflineRepository {
   async deleteRead(readId: string): Promise<void> {
     await this.db.transaction(async (tx) => {
       readId = await this.resolveReadId(readId, tx);
+      await this.refuseOthersRead(readId, tx);
       await tx.run(`DELETE FROM progress_events WHERE read_id = ?`, [readId]);
       await tx.run(`DELETE FROM reads WHERE id = ? AND user_id = ?`, [readId, this.userId]);
       await this.queue.enqueue('read', readId, 'delete_read', {});
@@ -597,6 +622,7 @@ export class OfflineRepository {
     },
   ): Promise<void> {
     readId = await this.resolveReadId(readId);
+    await this.refuseOthersRead(readId);
     if (data.rating !== undefined || data.hearted !== undefined) {
       const updates: string[] = [];
       const params: any[] = [];
@@ -609,9 +635,9 @@ export class OfflineRepository {
         params.push(data.hearted ? 1 : 0);
       }
       if (updates.length > 0) {
-        params.push(new Date().toISOString(), readId);
+        params.push(new Date().toISOString(), readId, this.userId);
         await this.db.run(
-          `UPDATE reads SET ${updates.join(', ')}, updated_at = ? WHERE id = ?`,
+          `UPDATE reads SET ${updates.join(', ')}, updated_at = ? WHERE id = ? AND user_id = ?`,
           params,
         );
       }

@@ -12,8 +12,9 @@ import { useDatabase } from '@/offline/db';
 import { OfflineRepository } from '@/offline/repository';
 import type { LocalRead } from '@/offline/schema';
 import { api } from '@/lib/api';
+import { loadErrorSubtitle, stateForError } from '@/lib/useRemote';
 import { DiaryView } from '@/ui/DiaryView';
-import { Button, Screen, Txt, sheet, SkeletonList } from '@/ui/components';
+import { Button, EmptyState, Screen, Txt, sheet, SkeletonList } from '@/ui/components';
 import { space, useTheme } from '@/ui/tokens';
 import { Ionicons } from '@expo/vector-icons';
 
@@ -27,9 +28,16 @@ export default function DiaryScreen() {
   const [reads, setReads] = useState<LocalRead[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  // Nothing on this phone and the server could not be reached: not an empty diary (LA-04).
+  const [syncFailed, setSyncFailed] = useState<ReturnType<typeof stateForError> | null>(null);
 
   const loadReads = useCallback(async () => {
-    if (!user || !db) return;
+    if (!user) {
+      setLoading(false);
+      return;
+    }
+    // The database opens a moment after launch; the effect runs again then.
+    if (!db) return;
     try {
       const repo = new OfflineRepository(db, user.id);
       const local = await repo.getLocalReads();
@@ -42,8 +50,10 @@ export default function DiaryScreen() {
           await repo.cacheServerReads(serverReads);
           const updated = await repo.getLocalReads();
           setReads(updated);
-        } catch {
-          // offline
+          setSyncFailed(null);
+        } catch (err) {
+          // Offline: what is on this phone stays.
+          setSyncFailed(stateForError(err));
         }
       })();
     } finally {
@@ -117,6 +127,12 @@ export default function DiaryScreen() {
       >
         {loading && reads.length === 0 ? (
           <SkeletonList lead="cover" style={{ paddingHorizontal: 0, paddingTop: 0 }} />
+        ) : syncFailed && reads.length === 0 ? (
+          <EmptyState
+            title="Couldn’t load your diary"
+            subtitle={loadErrorSubtitle(syncFailed)}
+            action={<Button label="Try again" variant="secondary" onPress={() => void loadReads()} />}
+          />
         ) : (
           <DiaryView reads={reads} />
         )}

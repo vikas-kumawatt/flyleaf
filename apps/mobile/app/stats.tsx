@@ -22,6 +22,7 @@ import { deviceTimeZone } from '@/lib/statsView';
 import { statCards, statsEmpty } from '@/lib/statCards';
 import { encodeShareOptions, statShareOptions } from '@/lib/shareCard';
 import { yirBanner } from '@/lib/yearInReview';
+import { loadErrorSubtitle, stateForError } from '@/lib/useRemote';
 import { Button, Card, Chip, EmptyState, Screen, Txt, sheet, Skeleton } from '@/ui/components';
 import { StatCard } from '@/ui/StatCard';
 import { radius, space, useTheme } from '@/ui/tokens';
@@ -43,18 +44,27 @@ export default function StatsScreen() {
   const [yir, setYir] = useState<YearInReview | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  // A failed load is not "finish a few books" (LA-04).
+  const [failed, setFailed] = useState<ReturnType<typeof stateForError> | null>(null);
 
   const loadStats = useCallback(async () => {
-    if (!targetUserId) return;
+    if (!targetUserId) {
+      setLoading(false);
+      return;
+    }
     try {
       setLoading(true);
+      setFailed(null);
       const res = isOtherUser
         ? await api.userStats(targetUserId, selectedYear, deviceTimeZone())
         : await api.myStats(selectedYear, deviceTimeZone());
       setStats(res);
       track('stats_viewed', { year: selectedYear });
-    } catch {
-      // Offline / error: keep what is shown.
+    } catch (err) {
+      // Keep what is shown only if it is this year's: another year's figures
+      // under this year's chip would be wrong.
+      setStats((prev) => (prev && prev.year === selectedYear ? prev : null));
+      setFailed(stateForError(err));
     } finally {
       setLoading(false);
     }
@@ -159,6 +169,15 @@ export default function StatsScreen() {
               </Card>
             ))}
           </View>
+        ) : !stats && failed ? (
+          <EmptyState
+            title="Couldn’t load stats"
+            subtitle={loadErrorSubtitle(failed)}
+            action={<Button label="Try again" variant="secondary" onPress={() => void loadStats()} />}
+          />
+        ) : statsEmpty(stats) && isOtherUser ? (
+          // Another reader's: not "your stats", and nothing for them to explore (LA-04 D11).
+          <EmptyState title="No stats to show yet" subtitle="Stats appear once they have finished three books" />
         ) : statsEmpty(stats) ? (
           <EmptyState
             title="Finish a few books and your stats will appear"

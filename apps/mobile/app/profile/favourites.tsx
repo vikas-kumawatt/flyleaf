@@ -20,10 +20,13 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
 import { api, type ProfileFavourite, type Work } from '@/lib/api';
 import { track } from '@/lib/events';
+import { loadErrorSubtitle, stateForError } from '@/lib/useRemote';
+import { latestOnly } from '@/lib/searchState';
 import { FLOW_PARAM, markStepSkipped, nextOnboardingPath } from '@/lib/onboarding';
 import {
   Button,
   Cover,
+  EmptyState,
   Screen,
   Txt,
   sheet, SkeletonList} from '@/ui/components';
@@ -84,21 +87,27 @@ export default function FavouritesPickerScreen() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [favourites, setFavourites] = useState<ProfileFavourite[]>([]);
+  // A failed load is not "no favourites": saving then would erase the saved ones (LA-04).
+  const [loadFailed, setLoadFailed] = useState<ReturnType<typeof stateForError> | null>(null);
 
   // Search sheet state
   const [searchTargetSlot, setSearchTargetSlot] = useState<number | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [searching, setSearching] = useState(false);
   const [searchResults, setSearchResults] = useState<Work[]>([]);
+  // A failed search is not "no results", and a slow answer never replaces a later one (LA-04 F15).
+  const [searchFailed, setSearchFailed] = useState<ReturnType<typeof stateForError> | null>(null);
+  const [searchGuard] = useState(latestOnly);
 
   // Load existing favourites from profile
   const loadFavourites = useCallback(async () => {
     try {
       setLoading(true);
+      setLoadFailed(null);
       const profile = await api.myProfile();
       setFavourites(profile.favourites || []);
-    } catch {
-      // Fallback
+    } catch (err) {
+      setLoadFailed(stateForError(err));
     } finally {
       setLoading(false);
     }
@@ -140,18 +149,25 @@ export default function FavouritesPickerScreen() {
   // Search catalog
   const handleSearch = async (query: string) => {
     setSearchQuery(query);
+    setSearchFailed(null);
     if (!query.trim()) {
+      searchGuard.invalidate();
       setSearchResults([]);
+      setSearching(false);
       return;
     }
+    const current = searchGuard.begin();
     setSearching(true);
     try {
       const results = await api.search(query.trim());
-      setSearchResults(results);
-    } catch {
-      setSearchResults([]);
+      if (current()) setSearchResults(results);
+    } catch (err) {
+      if (current()) {
+        setSearchResults([]);
+        setSearchFailed(stateForError(err));
+      }
     } finally {
-      setSearching(false);
+      if (current()) setSearching(false);
     }
   };
 
@@ -193,6 +209,7 @@ export default function FavouritesPickerScreen() {
   const handleSave = async () => {
     // Continue with no books picked is a skip (PRD §6.10: enabled at 0).
     if (inOnboarding && favourites.length === 0) return leave();
+    if (loadFailed) return;
     try {
       setSaving(true);
       void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
@@ -247,7 +264,7 @@ export default function FavouritesPickerScreen() {
 
           <Pressable
             onPress={handleSave}
-            disabled={saving}
+            disabled={saving || loadFailed !== null}
             accessibilityRole="button"
             accessibilityLabel={inOnboarding ? 'Continue' : 'Save favourites'}
             hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
@@ -281,6 +298,12 @@ export default function FavouritesPickerScreen() {
 
         {loading ? (
           <SkeletonList lead="cover" rows={4} style={{ paddingHorizontal: 0, paddingTop: 0 }} />
+        ) : loadFailed ? (
+          <EmptyState
+            title="Couldn’t load your favourites"
+            subtitle={loadErrorSubtitle(loadFailed)}
+            action={<Button label="Try again" variant="secondary" onPress={() => void loadFavourites()} />}
+          />
         ) : (
           <View>
             {/* Render 4 slots */}
@@ -427,6 +450,19 @@ export default function FavouritesPickerScreen() {
             {searching && (
               <SkeletonList lead="cover" rows={3} style={{ paddingHorizontal: 0, paddingTop: 0 }} />
             )}
+            {!searching && searchFailed ? (
+              <View style={{ gap: space[2], alignItems: 'flex-start', marginTop: space[2] }}>
+                <Txt variant="caption" color="muted">
+                  Couldn’t search right now. {loadErrorSubtitle(searchFailed)}
+                </Txt>
+                <Button label="Try again" variant="secondary" size="sm" onPress={() => void handleSearch(searchQuery)} />
+              </View>
+            ) : null}
+            {!searching && !searchFailed && searchQuery.trim() && searchResults.length === 0 ? (
+              <Txt variant="caption" color="muted" style={{ marginTop: space[2] }}>
+                No books match “{searchQuery.trim()}”.
+              </Txt>
+            ) : null}
 
             {/* Search Results */}
             <View style={{ marginTop: space[2] }}>

@@ -17,6 +17,7 @@ import * as Haptics from 'expo-haptics';
 import { api, type Work } from '@/lib/api';
 import { track } from '@/lib/events';
 import { finishOnboarding, markStepSkipped } from '@/lib/onboarding';
+import { loadErrorSubtitle, stateForError } from '@/lib/useRemote';
 import { useSession } from '@/lib/session';
 import { useDatabase } from '@/offline/db';
 import { OfflineRepository } from '@/offline/repository';
@@ -33,6 +34,8 @@ export default function OnboardingCurrentReadScreen() {
   const [q, setQ] = useState('');
   const [results, setResults] = useState<Work[]>([]);
   const [searching, setSearching] = useState(false);
+  // A failed search is not "no books match" (LA-04).
+  const [failed, setFailed] = useState<ReturnType<typeof stateForError> | null>(null);
   const [saving, setSaving] = useState<string | null>(null);
   // Only the latest query's answer is shown; an earlier, slower one is dropped.
   const latest = useRef('');
@@ -51,16 +54,23 @@ export default function OnboardingCurrentReadScreen() {
   const search = async (text: string) => {
     setQ(text);
     latest.current = text;
+    setFailed(null);
     if (text.trim().length < 2) {
       setResults([]);
+      // A request still in flight is dropped when it lands, so it cannot
+      // clear this itself: the skeleton would stay (LA-04).
+      setSearching(false);
       return;
     }
     setSearching(true);
     try {
       const found = await api.search(text.trim());
       if (latest.current === text) setResults(found);
-    } catch {
-      if (latest.current === text) setResults([]);
+    } catch (err) {
+      if (latest.current === text) {
+        setResults([]);
+        setFailed(stateForError(err));
+      }
     } finally {
       if (latest.current === text) setSearching(false);
     }
@@ -111,6 +121,13 @@ export default function OnboardingCurrentReadScreen() {
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingHorizontal: space[4], paddingBottom: insets.bottom + space[12] * 2 }}>
         {searching && results.length === 0 ? (
           <SkeletonList lead="cover" rows={3} style={{ paddingHorizontal: 0, paddingTop: 0 }} />
+        ) : failed && q.trim().length >= 2 ? (
+          <View style={{ gap: space[3], alignItems: 'flex-start' }}>
+            <Txt variant="body" color="muted">
+              Couldn’t search right now. {loadErrorSubtitle(failed)}
+            </Txt>
+            <Button label="Try again" variant="secondary" onPress={() => void search(q)} />
+          </View>
         ) : q.trim().length >= 2 && results.length === 0 ? (
           <Txt variant="body" color="muted">
             No books match “{q.trim()}”.

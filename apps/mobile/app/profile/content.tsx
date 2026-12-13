@@ -28,9 +28,11 @@ export default function ContentSettingsScreen() {
     setError(null);
     try {
       await api.setContentSettings({ showExplicit, ...(dateOfBirth ? { dateOfBirth } : {}) });
-      await refreshUser();
       setAskingDob(false);
       setDob('');
+      // Saved. A failed refresh after it must not say "not saved" (LA-04 F17);
+      // the next app start reads the setting again.
+      await refreshUser().catch(() => {});
     } catch (err) {
       if (err instanceof FlyleafApiError && (err.status === 422 || err.status === 403)) setError(err.message);
       else setError('We could not save that just now. Try again in a moment.');

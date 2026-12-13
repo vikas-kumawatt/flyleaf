@@ -21,6 +21,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { api, type Shelf, type ShelfPrivacy } from '@/lib/api';
+import { stateForError } from '@/lib/useRemote';
+import { RemoteStatus } from '@/ui/RemoteStatus';
 import { validateShelfForm } from '@/lib/shelfValidation';
 import { track } from '@/lib/events';
 import { Button, Field, Screen, Txt, Skeleton, Toggle } from '@/ui/components';
@@ -33,6 +35,9 @@ export default function EditShelfScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
 
   const [loading, setLoading] = useState(true);
+  // A failed load is an inline state with Try again, not an Alert that sends the reader back (LA-04 F9).
+  const [failed, setFailed] = useState<ReturnType<typeof stateForError> | null>(null);
+  const [retry, setRetry] = useState(0);
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [initialShelf, setInitialShelf] = useState<Shelf | null>(null);
@@ -46,7 +51,12 @@ export default function EditShelfScreen() {
   useEffect(() => {
     let mounted = true;
     async function loadShelf() {
-      if (!id) return;
+      if (!id) {
+        setFailed('missing');
+        setLoading(false);
+        return;
+      }
+      setFailed(null);
       try {
         setLoading(true);
         const res = await api.getShelf(id);
@@ -57,9 +67,8 @@ export default function EditShelfScreen() {
           setPrivacy(res.shelf.privacy);
           setIsRanked(res.shelf.is_ranked);
         }
-      } catch (err: any) {
-        Alert.alert('Error', err?.message || 'Failed to load shelf details.');
-        router.back();
+      } catch (err) {
+        if (mounted) setFailed(stateForError(err));
       } finally {
         if (mounted) setLoading(false);
       }
@@ -68,7 +77,7 @@ export default function EditShelfScreen() {
     return () => {
       mounted = false;
     };
-  }, [id, router]);
+  }, [id, router, retry]);
 
   const validation = validateShelfForm({
     name,
@@ -191,6 +200,19 @@ export default function EditShelfScreen() {
       description: 'Only you can see this shelf',
     },
   ];
+
+  if (failed && !loading) {
+    return (
+      <RemoteStatus
+        remote={{ state: failed }}
+        noun="shelf"
+        onRetry={() => {
+          setLoading(true);
+          setRetry((n) => n + 1);
+        }}
+      />
+    );
+  }
 
   if (loading) {
     return (

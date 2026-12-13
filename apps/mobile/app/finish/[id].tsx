@@ -28,7 +28,7 @@ import { useSession } from '@/lib/session';
 import type { LocalRead } from '@/offline/schema';
 import { budgetTracker } from '@/lib/budgetTracker';
 import { localDate } from '@/lib/readingRules';
-import { Button, Chip, Cover, Heart, Screen, Skeleton, Stars, Txt, sheet } from '@/ui/components';
+import { Button, Chip, Cover, EmptyState, Heart, Screen, Skeleton, Stars, Txt, sheet } from '@/ui/components';
 import { radius, space, type, useTheme } from '@/ui/tokens';
 import { Ionicons } from '@expo/vector-icons';
 
@@ -79,7 +79,12 @@ export default function FinishScreen() {
   useEffect(() => {
     let mounted = true;
     async function load() {
-      if (!db || !user) return;
+      if (!user) {
+        if (mounted) setLoading(false);
+        return;
+      }
+      // The database opens a moment after launch; the effect runs again then.
+      if (!db) return;
       try {
         const repo = new OfflineRepository(db, user.id);
         const reads = await repo.getLocalReads();
@@ -109,7 +114,7 @@ export default function FinishScreen() {
     return () => {
       mounted = false;
     };
-  }, [id, db, draftKey]);
+  }, [id, db, user, draftKey]);
 
   // Autosave review draft every 3s (PRD §6.17)
   useEffect(() => {
@@ -183,6 +188,20 @@ export default function FinishScreen() {
     color: c.ink,
     ...type.body,
   } as const;
+
+  // Not in this phone's reading (or no one signed in): nothing to finish, and a
+  // write here would only be refused when it syncs (LA-04 D5).
+  if (!loading && !read) {
+    return (
+      <Screen>
+        <EmptyState
+          title="This book isn’t in your reading"
+          subtitle="Start it from the book’s page, then come back here."
+          action={<Button label="Go back" variant="secondary" onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))} />}
+        />
+      </Screen>
+    );
+  }
 
   return (
     <Screen>

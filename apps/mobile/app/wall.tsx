@@ -20,6 +20,7 @@ import { useDatabase } from '@/offline/db';
 import { OfflineRepository } from '@/offline/repository';
 import type { LocalRead } from '@/offline/schema';
 import { api } from '@/lib/api';
+import { loadErrorSubtitle, stateForError } from '@/lib/useRemote';
 import {
   Button,
   Card,
@@ -35,6 +36,7 @@ import {
 } from '@/ui/components';
 import { Ionicons } from '@expo/vector-icons';
 import { radius, space, useTheme } from '@/ui/tokens';
+import { workHref } from '@/lib/workPreview';
 
 export default function WallScreen() {
   const c = useTheme();
@@ -50,6 +52,7 @@ export default function WallScreen() {
 
   const [reads, setReads] = useState<LocalRead[]>([]);
   const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState<ReturnType<typeof stateForError> | null>(null);
   const [refreshing, setRefreshing] = useState(false);
 
   // Filters
@@ -65,7 +68,11 @@ export default function WallScreen() {
   const itemWidth = (width - space[4] * 2 - colGap * (numColumns - 1)) / numColumns;
 
   const loadReads = useCallback(async () => {
-    if (!targetUserId) return;
+    if (!targetUserId) {
+      setLoading(false);
+      return;
+    }
+    setFailed(null);
     try {
       if (!isOtherUser && db && user) {
         // Load local SQLite for instant feel
@@ -79,8 +86,9 @@ export default function WallScreen() {
             await repo.cacheServerReads(server);
             const updated = await repo.getLocalReads();
             setReads(updated.filter((r) => r.status === 'finished'));
-          } catch {
-            // offline fallback
+          } catch (err) {
+            // Offline: the covers on this phone stay; with none, the error shows.
+            setFailed(stateForError(err));
           }
         })();
       } else {
@@ -118,8 +126,8 @@ export default function WallScreen() {
               synced: 1,
             }))
           );
-        } catch {
-          // network error
+        } catch (err) {
+          setFailed(stateForError(err));
         }
       }
     } finally {
@@ -299,12 +307,22 @@ export default function WallScreen() {
       >
         {loading && reads.length === 0 ? (
           <SkeletonCoverGrid count={12} columns={numColumns} style={{ padding: 0 }} />
+        ) : failed && reads.length === 0 ? (
+          // A failed load is not an empty wall (LA-04).
+          <EmptyState
+            title="Couldn’t load this wall"
+            subtitle={loadErrorSubtitle(failed)}
+            action={<Button label="Try again" variant="secondary" onPress={() => void loadReads()} />}
+          />
         ) : processedReads.length === 0 ? (
           <EmptyState
-            title="No covers to display"
+            // Another reader's empty wall is not addressed to "you" (LA-04 D11).
+            title={reads.length === 0 && isOtherUser ? 'No finished books to show yet' : 'No covers to display'}
             subtitle={
               reads.length === 0
-                ? 'Every book you finish adds its cover here'
+                ? isOtherUser
+                  ? undefined
+                  : 'Every book you finish adds its cover here'
                 : 'No books match these filters'
             }
             action={
@@ -330,7 +348,7 @@ export default function WallScreen() {
                 key={r.id}
                 onPress={() => {
                   void Haptics.selectionAsync();
-                  router.push(`/work/${r.work_id}` as any);
+                  router.push(workHref(r.work_id, r) as any);
                 }}
                 style={[styles.posterWrap, { width: itemWidth }]}
                 accessibilityRole="button"

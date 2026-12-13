@@ -30,6 +30,7 @@ import * as Linking from 'expo-linking';
 import * as DocumentPicker from 'expo-document-picker';
 import { File } from 'expo-file-system';
 import { useSession } from '@/lib/session';
+import { loadErrorSubtitle, stateForError } from '@/lib/useRemote';
 import {
   Button,
   Chip,
@@ -63,6 +64,8 @@ export default function ImportScreen() {
   const [activeImportId, setActiveImportId] = useState<string | null>(null);
   const [pastImports, setPastImports] = useState<ImportResponse[]>([]);
   const [loadingPast, setLoadingPast] = useState(true);
+  // A failed load is not "no imports yet" (LA-04).
+  const [historyFailed, setHistoryFailed] = useState<ReturnType<typeof stateForError> | null>(null);
 
   // Exports state
   const [exportFormat, setExportFormat] = useState<ExportFormat>('csv');
@@ -78,6 +81,7 @@ export default function ImportScreen() {
     }
     try {
       setLoadingPast(true);
+      setHistoryFailed(null);
       const res = await api.listImports();
       setPastImports(res.imports || []);
 
@@ -93,8 +97,8 @@ export default function ImportScreen() {
       setLoadingExports(true);
       const expRes = await api.listExports();
       setPastExports(expRes.exports || []);
-    } catch {
-      // Offline fallback
+    } catch (err) {
+      setHistoryFailed(stateForError(err));
     } finally {
       setLoadingPast(false);
       setLoadingExports(false);
@@ -401,6 +405,13 @@ export default function ImportScreen() {
 
           {loadingPast ? (
             <SkeletonSettings rows={3} />
+          ) : historyFailed && pastImports.length === 0 ? (
+            <View style={{ gap: space[3], alignItems: 'flex-start' }}>
+              <Txt variant="body" color="muted">
+                Couldn’t load your import history. {loadErrorSubtitle(historyFailed)}
+              </Txt>
+              <Button label="Try again" variant="secondary" onPress={() => void loadImports()} />
+            </View>
           ) : pastImports.length === 0 ? (
             <Txt variant="body" color="muted">
               No imports yet

@@ -29,6 +29,10 @@ export default function SharePreviewScreen() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [sharing, setSharing] = useState(false);
+  // The copy said "Try again" with nothing to tap (LA-04 F12).
+  const [retry, setRetry] = useState(0);
+  // Kept apart from the card's error: with an image on screen, that one is never shown.
+  const [shareError, setShareError] = useState<string | null>(null);
   const option = options[index];
 
   useEffect(() => {
@@ -60,15 +64,16 @@ export default function SharePreviewScreen() {
     return () => {
       cancelled = true;
     };
-  }, [option, index]);
+  }, [option, index, retry]);
 
   const share = async () => {
     if (!uri || !option) return;
     setSharing(true);
+    setShareError(null);
     void Haptics.selectionAsync();
     try {
       if (!(await Sharing.isAvailableAsync())) {
-        setError('Sharing is not available on this device.');
+        setShareError('Sharing is not available on this device.');
         return;
       }
       await Sharing.shareAsync(uri, { mimeType: 'image/png', UTI: 'public.png', dialogTitle: 'Share card' });
@@ -125,6 +130,15 @@ export default function SharePreviewScreen() {
             </Txt>
           )}
         </View>
+
+        {!loading && !uri && option ? (
+          <Button label="Try again" variant="secondary" onPress={() => setRetry((n) => n + 1)} />
+        ) : null}
+        {shareError ? (
+          <Txt variant="caption" color="ink2" style={{ textAlign: 'center' }}>
+            {shareError}
+          </Txt>
+        ) : null}
 
         <Txt variant="caption" color="muted" style={{ textAlign: 'center', maxWidth: 320 }}>
           Cards count your public reads only, so a figure here can be smaller than the one on your screen.

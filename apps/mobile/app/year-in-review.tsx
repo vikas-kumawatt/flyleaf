@@ -126,16 +126,18 @@ export default function YearInReviewScreen() {
   const year = params.year && /^\d{4}$/.test(params.year) ? Number(params.year) : undefined;
   const [yir, setYir] = useState<YearInReview | null>(null);
   const [failed, setFailed] = useState(false);
+  const [retry, setRetry] = useState(0);
   const pageHeight = screenHeight - insets.top - 64;
 
   useEffect(() => {
+    setFailed(false);
     api.yearInReview(year, deviceTimeZone())
       .then((r) => {
         setYir(r);
         if (r.unlocked) track('yir_viewed', { year: r.year });
       })
       .catch(() => setFailed(true));
-  }, [year]);
+  }, [year, retry]);
 
   const empty = yir ? yirEmptyCopy(yir) : null;
   return (
@@ -143,7 +145,11 @@ export default function YearInReviewScreen() {
       <ScreenHeader title={yir ? `${yir.year} in books` : 'Year in review'} />
       {!yir ? (
         failed ? (
-          <EmptyState title="We couldn't load your year in review" subtitle="Try again in a moment" />
+          <EmptyState
+            title="We couldn't load your year in review"
+            subtitle="Try again in a moment"
+            action={<Button label="Try again" variant="secondary" onPress={() => setRetry((n) => n + 1)} />}
+          />
         ) : (
           // The first story card as its shape (design.md §5).
           <View

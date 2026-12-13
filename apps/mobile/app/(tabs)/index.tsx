@@ -24,6 +24,7 @@ import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import * as SecureStore from 'expo-secure-store';
 import { api, type ImportResponse } from '@/lib/api';
+import { loadErrorSubtitle, stateForError } from '@/lib/useRemote';
 import { useSession } from '@/lib/session';
 import { useGuestShelf } from '@/lib/guest';
 import { useOfflineSync } from '@/offline/sync';
@@ -94,6 +95,8 @@ export default function HomeScreen() {
   const [load, setLoad] = useState<LoadState>('idle');
   // Which request failed: the first page (nothing to show), a refresh (keep the old cards), or a later page.
   const [failure, setFailure] = useState<'first' | 'refresh' | 'more' | null>(null);
+  // Why it failed: only "no answer at all" is the reader's connection (LA-04).
+  const [failureKind, setFailureKind] = useState<ReturnType<typeof stateForError>>('error');
   const [toast, setToast] = useState<Toast | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [activeImport, setActiveImport] = useState<ImportResponse | null>(null);
@@ -128,8 +131,9 @@ export default function HomeScreen() {
         })) as unknown as FeedPage;
         if (gen !== generation.current) return;
         setFeeds((prev) => ({ ...prev, [which]: applyFeedPage(prev[which], page, mode) }));
-      } catch {
+      } catch (err) {
         if (gen !== generation.current) return;
+        setFailureKind(stateForError(err));
         setFailure(mode === 'append' ? 'more' : feeds[which].items.length > 0 ? 'refresh' : 'first');
       } finally {
         if (gen === generation.current) setLoad('idle');
@@ -275,7 +279,9 @@ export default function HomeScreen() {
         <View style={[styles.notice, { backgroundColor: c.surface2 }]} accessibilityRole="alert">
           <Ionicons name="cloud-offline-outline" size={18} color={c.ink2} />
           <Txt variant="caption" color="ink2" style={{ flex: 1 }}>
-            You are offline. Showing what was loaded before.
+            {failureKind === 'error'
+              ? 'You are offline. Showing what was loaded before.'
+              : 'Something went wrong on our side. Showing what was loaded before.'}
           </Txt>
         </View>
       )}
@@ -360,7 +366,7 @@ export default function HomeScreen() {
       return (
         <EmptyState
           title="We couldn't load the feed"
-          subtitle="Check your connection and try again."
+          subtitle={loadErrorSubtitle(failureKind)}
           action={<Button label="Try again" variant="secondary" onPress={() => void fetchPage(tab, 'replace', null)} />}
         />
       );
@@ -374,6 +380,16 @@ export default function HomeScreen() {
           action={
             <Button label="Find readers to follow" variant="secondary" onPress={() => router.push('/onboarding/follow' as any)} />
           }
+        />
+      );
+    }
+    // Popular answered with nothing (before launch it can): never a blank screen (§6.13, LA-04 D1).
+    if (feed.servedTab !== null) {
+      return (
+        <EmptyState
+          title="Nothing here yet"
+          subtitle="Readers’ finishes and reviews show up here as people join."
+          action={<Button label="Discover books" variant="secondary" onPress={() => router.push('/(tabs)/discover' as any)} />}
         />
       );
     }

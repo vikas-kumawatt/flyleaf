@@ -22,9 +22,10 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
 import { api, FlyleafApiError, type ReadComment } from '@/lib/api';
 import { useSession } from '@/lib/session';
+import { loadErrorSubtitle, stateForError } from '@/lib/useRemote';
 import { ReportSheet, type ReportTarget } from '@/ui/ReportSheet';
 import { useActionGate } from '@/ui/ActionGate';
-import { Card, EmptyState, Screen, Txt, sheet, SkeletonList } from '@/ui/components';
+import { Button, Card, EmptyState, Screen, Txt, sheet, SkeletonList } from '@/ui/components';
 import { radius, space, type, useTheme } from '@/ui/tokens';
 import { Ionicons } from '@expo/vector-icons';
 import {
@@ -59,21 +60,29 @@ export default function CommentThreadScreen() {
   const [cursor, setCursor] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
-  const [missing, setMissing] = useState(false);
+  // onEndReached may not fire again at the bottom, so a failed page offers Try again (LA-04 F3).
+  const [moreFailed, setMoreFailed] = useState(false);
+  // Only a 404 means the read is gone; offline or a server error can be retried (LA-04).
+  const [failed, setFailed] = useState<ReturnType<typeof stateForError> | null>(null);
   const [draft, setDraft] = useState('');
   const [posting, setPosting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
-    if (!readId) return;
+    if (!readId) {
+      setFailed('missing');
+      setLoading(false);
+      return;
+    }
+    setFailed(null);
     try {
       const res = await api.getReadComments(readId, { limit: 50 });
       setComments(res.comments);
       setCount(res.comment_count);
       setLocked(res.locked);
       setCursor(res.next_cursor);
-    } catch {
-      setMissing(true);
+    } catch (err) {
+      setFailed(stateForError(err));
     } finally {
       setLoading(false);
     }
@@ -86,12 +95,14 @@ export default function CommentThreadScreen() {
   const loadMore = async () => {
     if (!readId || !cursor || loadingMore) return;
     setLoadingMore(true);
+    setMoreFailed(false);
     try {
       const res = await api.getReadComments(readId, { cursor, limit: 50 });
       setComments((prev) => mergeCommentPages(prev, res.comments));
       setCursor(res.next_cursor);
     } catch {
-      // Keep what we have; the user can scroll again.
+      // Keep what we have.
+      setMoreFailed(true);
     } finally {
       setLoadingMore(false);
     }
@@ -190,8 +201,23 @@ export default function CommentThreadScreen() {
       >
         {loading ? (
           <SkeletonList lead="avatar" rows={4} />
-        ) : missing ? (
+        ) : failed === 'missing' ? (
           <EmptyState title="Not available" subtitle="This read is no longer available." />
+        ) : failed ? (
+          <EmptyState
+            title="Couldn’t load comments"
+            subtitle={loadErrorSubtitle(failed)}
+            action={
+              <Button
+                label="Try again"
+                variant="secondary"
+                onPress={() => {
+                  setLoading(true);
+                  void load();
+                }}
+              />
+            }
+          />
         ) : (
           <FlatList
             data={comments}
@@ -217,7 +243,16 @@ export default function CommentThreadScreen() {
               />
             }
             ListFooterComponent={
-              loadingMore ? <ActivityIndicator color={c.muted} style={{ marginVertical: space[3] }} /> : null
+              loadingMore ? (
+                <ActivityIndicator color={c.muted} style={{ marginVertical: space[3] }} />
+              ) : moreFailed ? (
+                <View style={[sheet.row, { gap: space[3], marginVertical: space[3] }]} accessibilityRole="alert">
+                  <Txt variant="caption" color="ink2" style={{ flex: 1 }}>
+                    Could not load more.
+                  </Txt>
+                  <Button label="Try again" variant="secondary" size="sm" onPress={() => void loadMore()} />
+                </View>
+              ) : null
             }
             renderItem={({ item, index }) => (
               <View
@@ -275,7 +310,7 @@ export default function CommentThreadScreen() {
           />
         )}
 
-        {!missing && !locked && (
+        {!failed && !locked && (
           <View
             style={{
               borderTopWidth: 1,

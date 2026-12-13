@@ -16,6 +16,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
 import { api, FlyleafApiError, type GoalResponse, type Profile, type ReadingStats } from '@/lib/api';
 import { deviceTimeZone, goalRingModel, streakCopy } from '@/lib/statsView';
+import { loadErrorSubtitle, stateForError } from '@/lib/useRemote';
 import { GoalRing } from '@/ui/GoalRing';
 import { StatStrip } from '@/ui/StatCard';
 import { useSession } from '@/lib/session';
@@ -32,6 +33,7 @@ import {
   sheet, SkeletonHeader, SkeletonCoverGrid} from '@/ui/components';
 import { fontFamilies, space, useTheme } from '@/ui/tokens';
 import { Ionicons } from '@expo/vector-icons';
+import { workHref } from '@/lib/workPreview';
 
 export default function UserProfileScreen() {
   const c = useTheme();
@@ -49,6 +51,11 @@ export default function UserProfileScreen() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [submittingFollow, setSubmittingFollow] = useState(false);
+  // Offline or a server error is not "no longer exists" (LA-04 F10); just
+  // blocked is its own state, with Unblock (D10).
+  const [profileFailed, setProfileFailed] = useState<ReturnType<typeof stateForError> | null>(null);
+  const [blockedName, setBlockedName] = useState<string | null>(null);
+  const [unblocking, setUnblocking] = useState(false);
 
   const loadProfileData = useCallback(async () => {
     if (!id) return;
@@ -64,6 +71,9 @@ export default function UserProfileScreen() {
 
       if (profileRes.status === 'fulfilled') {
         setProfile(profileRes.value);
+        setProfileFailed(null);
+      } else {
+        setProfileFailed(stateForError(profileRes.reason));
       }
       if (statsRes.status === 'fulfilled') {
         setStats(statsRes.value);
@@ -159,6 +169,7 @@ export default function UserProfileScreen() {
             try {
               void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
               await api.blockUser(id);
+              setBlockedName(profile.username);
               setProfile(null);
               void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
             } catch {
@@ -249,10 +260,40 @@ export default function UserProfileScreen() {
             <SkeletonHeader style={{ padding: 0 }} />
             <SkeletonCoverGrid count={4} columns={4} style={{ padding: 0 }} />
           </View>
+        ) : !profile && blockedName ? (
+          <EmptyState
+            title={`You blocked @${blockedName}`}
+            subtitle="They can’t see your profile or content, and you won’t see theirs."
+            action={
+              <Button
+                label="Unblock"
+                variant="secondary"
+                loading={unblocking}
+                onPress={async () => {
+                  setUnblocking(true);
+                  try {
+                    await api.unblockUser(id);
+                    setBlockedName(null);
+                    await loadProfileData();
+                  } catch {
+                    Alert.alert('Not unblocked', 'That change could not be saved. Try again.');
+                  } finally {
+                    setUnblocking(false);
+                  }
+                }}
+              />
+            }
+          />
+        ) : !profile && profileFailed && profileFailed !== 'missing' ? (
+          <EmptyState
+            title="Couldn’t load this profile"
+            subtitle={loadErrorSubtitle(profileFailed)}
+            action={<Button label="Try again" variant="secondary" onPress={() => void loadProfileData()} />}
+          />
         ) : !profile ? (
           <EmptyState
-            title="Reader not found"
-            subtitle="This profile could not be loaded or no longer exists"
+            title="This account no longer exists"
+            subtitle="It may have been deleted, or the link is out of date"
             action={
               <Button
                 label="Go back"
@@ -384,7 +425,7 @@ export default function UserProfileScreen() {
                           key={fav.id}
                           onPress={() => {
                             void Haptics.selectionAsync();
-                            router.push(`/work/${fav.id}` as any);
+                            router.push(workHref(fav.id, fav) as any);
                           }}
                           style={styles.favItem}
                           accessibilityRole="button"

@@ -9,7 +9,7 @@
 // - Per-entry notes set in the serif under a rule (PRD §15.2)
 // - Empty states with contextual prompts for owner vs visitor
 
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useRef, useState, useCallback } from 'react';
 import {
   View,
   ScrollView,
@@ -23,6 +23,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { api, type Shelf, type ShelfItem } from '@/lib/api';
+import { stateForError } from '@/lib/useRemote';
+import { RemoteStatus } from '@/ui/RemoteStatus';
 import { useSession } from '@/lib/session';
 import { ReportSheet, type ReportTarget } from '@/ui/ReportSheet';
 import { useActionGate } from '@/ui/ActionGate';
@@ -31,6 +33,7 @@ import { Button, Cover, EmptyState, RatingMark, Screen, Txt, Skeleton, SkeletonH
 import { ShareShelfModal } from '@/ui/ShareShelfModal';
 import { SHELF_ITEMS_PAGE } from '@/lib/shelfValidation';
 import { radius, space, useTheme } from '@/ui/tokens';
+import { workHref } from '@/lib/workPreview';
 
 export default function ShelfDetailScreen() {
   const c = useTheme();
@@ -42,6 +45,8 @@ export default function ShelfDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
 
   const [loading, setLoading] = useState(true);
+  // A failed load is an inline state with Try again, not an Alert that sends the reader back (LA-04 F9).
+  const [failed, setFailed] = useState<ReturnType<typeof stateForError> | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [shelf, setShelf] = useState<Shelf | null>(null);
   const [items, setItems] = useState<ShelfItem[]>([]);
@@ -56,14 +61,24 @@ export default function ShelfDetailScreen() {
 
   const isOwner = Boolean(user?.id && shelf?.user_id === user.id);
 
+  // Set once the shelf has loaded: a failed refresh after that keeps the reader
+  // on the shelf they were reading instead of sending them back (LA-04).
+  const loadedOnce = useRef(false);
+
   const loadData = useCallback(async () => {
-    if (!id) return;
+    if (!id) {
+      setFailed('missing');
+      setLoading(false);
+      return;
+    }
+    setFailed(null);
     try {
       const [shelfRes, itemsRes] = await Promise.all([
         api.getShelf(id),
         api.getShelfItems(id, { limit: SHELF_ITEMS_PAGE }),
       ]);
       setShelf(shelfRes.shelf);
+      loadedOnce.current = true;
       setItems(itemsRes.data);
       setItemsTotal(itemsRes.total);
       setIsSaved(Boolean(shelfRes.shelf.is_saved));
@@ -76,8 +91,8 @@ export default function ShelfDetailScreen() {
         is_owner: Boolean(user?.id && shelfRes.shelf.user_id === user.id),
       });
     } catch (err: any) {
-      Alert.alert('Shelf unavailable', err?.message || 'This shelf could not be found or is private.');
-      router.back();
+      // Refocusing or pulling to refresh while offline keeps the shelf on screen.
+      if (!loadedOnce.current) setFailed(stateForError(err));
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -162,6 +177,19 @@ export default function ShelfDetailScreen() {
         <SkeletonHeader lead="cover" />
         <SkeletonList rows={5} lead="cover" />
       </Screen>
+    );
+  }
+
+  if (!shelf && failed) {
+    return (
+      <RemoteStatus
+        remote={{ state: failed }}
+        noun="shelf"
+        onRetry={() => {
+          setLoading(true);
+          void loadData();
+        }}
+      />
     );
   }
 
@@ -381,7 +409,7 @@ export default function ShelfDetailScreen() {
                     <Pressable
                       accessibilityRole="button"
                       accessibilityLabel={`View book ${item.work.title}`}
-                      onPress={() => router.push(`/work/${item.work.id}` as any)}
+                      onPress={() => router.push(workHref(item.work.id, item.work) as any)}
                       style={styles.bookRow}
                     >
                       {/* Rank number if ranked shelf */}

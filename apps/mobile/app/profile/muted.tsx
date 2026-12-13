@@ -15,6 +15,7 @@ import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
 import { api, type MutedUserItem, type MutedWorkItem } from '@/lib/api';
+import { loadErrorSubtitle, stateForError } from '@/lib/useRemote';
 import {
   Button,
   Cover,
@@ -35,7 +36,7 @@ export default function MutedItemsScreen() {
   const [mutedUsers, setMutedUsers] = useState<MutedUserItem[]>([]);
   const [mutedWorks, setMutedWorks] = useState<MutedWorkItem[]>([]);
   const [loading, setLoading] = useState(true);
-  const [loadFailed, setLoadFailed] = useState(false);
+  const [loadFailed, setLoadFailed] = useState<ReturnType<typeof stateForError> | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [processingId, setProcessingId] = useState<string | null>(null);
 
@@ -45,10 +46,10 @@ export default function MutedItemsScreen() {
       const res = await api.getMutes();
       setMutedUsers(res.users);
       setMutedWorks(res.works);
-      setLoadFailed(false);
-    } catch {
+      setLoadFailed(null);
+    } catch (err) {
       // Network errors keep the lists as they were; the error state below offers a retry when both are empty.
-      setLoadFailed(true);
+      setLoadFailed(stateForError(err));
     } finally {
       setLoading(false);
     }
@@ -156,7 +157,7 @@ export default function MutedItemsScreen() {
             loadFailed ? (
               <EmptyState
                 title="Could not load muted people"
-                subtitle="Check your connection and try again."
+                subtitle={loadErrorSubtitle(loadFailed)}
                 action={<Button label="Try again" variant="primary" onPress={() => void fetchMutes()} />}
               />
             ) : (
@@ -226,7 +227,7 @@ export default function MutedItemsScreen() {
           loadFailed ? (
             <EmptyState
               title="Could not load muted books"
-              subtitle="Check your connection and try again."
+              subtitle={loadErrorSubtitle(loadFailed)}
               action={<Button label="Try again" variant="primary" onPress={() => void fetchMutes()} />}
             />
           ) : (

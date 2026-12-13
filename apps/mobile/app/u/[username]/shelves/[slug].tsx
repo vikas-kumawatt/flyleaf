@@ -9,6 +9,7 @@ import { StyleSheet } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { api } from '@/lib/api';
+import { loadErrorSubtitle, stateForError } from '@/lib/useRemote';
 import { Screen, Button, EmptyState, SkeletonHeader, SkeletonList } from '@/ui/components';
 import { useTheme, space } from '@/ui/tokens';
 
@@ -20,6 +21,9 @@ export default function UserShelfDeepLinkScreen() {
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  // Offline or a server error can be retried; only a 404 is "not available" (LA-04 F9).
+  const [retryable, setRetryable] = useState(false);
+  const [retry, setRetry] = useState(0);
 
   useEffect(() => {
     let active = true;
@@ -34,6 +38,7 @@ export default function UserShelfDeepLinkScreen() {
       try {
         setLoading(true);
         setError(null);
+        setRetryable(false);
         const res = await api.getShelfBySlug(username, slug);
         if (active) {
           // Seamlessly redirect to the shelf detail view
@@ -41,11 +46,10 @@ export default function UserShelfDeepLinkScreen() {
         }
       } catch (err: any) {
         if (active) {
-          setError(
-            err?.status === 404 || err?.code === 'not_found'
-              ? 'This shelf does not exist, or it is private'
-              : err?.message || 'Could not open this shelf',
-          );
+          const kind = err?.code === 'not_found' ? 'missing' : stateForError(err);
+          setRetryable(kind !== 'missing');
+          // Never the raw error text: say what happened in the app's words.
+          setError(kind === 'missing' ? 'This shelf does not exist, or it is private' : loadErrorSubtitle(kind));
           setLoading(false);
         }
       }
@@ -56,7 +60,7 @@ export default function UserShelfDeepLinkScreen() {
     return () => {
       active = false;
     };
-  }, [username, slug, router]);
+  }, [username, slug, router, retry]);
 
   if (loading) {
     return (
@@ -72,14 +76,18 @@ export default function UserShelfDeepLinkScreen() {
     <Screen style={[styles.center, { backgroundColor: c.ground, padding: space[4] }]}>
       {/* What happened, and one way on: no card around it, the page is the frame */}
       <EmptyState
-        title="Shelf not available"
+        title={retryable ? 'Couldn’t open this shelf' : 'Shelf not available'}
         subtitle={error ?? undefined}
         action={
-          <Button
-            variant="primary"
-            label="Browse shelves"
-            onPress={() => router.replace('/(tabs)/shelves' as any)}
-          />
+          retryable ? (
+            <Button variant="primary" label="Try again" onPress={() => setRetry((n) => n + 1)} />
+          ) : (
+            <Button
+              variant="primary"
+              label="Browse shelves"
+              onPress={() => router.replace('/(tabs)/shelves' as any)}
+            />
+          )
         }
       />
     </Screen>

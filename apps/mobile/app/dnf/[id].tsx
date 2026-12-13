@@ -23,7 +23,7 @@ import { useDatabase } from '@/offline/db';
 import { OfflineRepository } from '@/offline/repository';
 import { useSession } from '@/lib/session';
 import type { LocalRead } from '@/offline/schema';
-import { Button, Chip, Cover, Screen, Skeleton, Stars, Txt, sheet } from '@/ui/components';
+import { Button, Chip, Cover, EmptyState, Screen, Skeleton, Stars, Txt, sheet } from '@/ui/components';
 import { radius, space, type, useTheme } from '@/ui/tokens';
 
 const DNF_REASONS = [
@@ -57,7 +57,12 @@ export default function DnfScreen() {
   useEffect(() => {
     let mounted = true;
     async function load() {
-      if (!db || !user) return;
+      if (!user) {
+        if (mounted) setLoading(false);
+        return;
+      }
+      // The database opens a moment after launch; the effect runs again then.
+      if (!db) return;
       try {
         const repo = new OfflineRepository(db, user.id);
         const reads = await repo.getLocalReads();
@@ -74,7 +79,7 @@ export default function DnfScreen() {
     return () => {
       mounted = false;
     };
-  }, [id, db]);
+  }, [id, db, user]);
 
   const handleSaveDnf = async () => {
     if (submitting || !db || !user) return;
@@ -113,6 +118,20 @@ export default function DnfScreen() {
     color: c.ink,
     ...type.body,
   } as const;
+
+  // Not in this phone's reading (or no one signed in): nothing to stop, and a
+  // write here would only be refused when it syncs (LA-04 D5).
+  if (!loading && !read) {
+    return (
+      <Screen>
+        <EmptyState
+          title="This book isn’t in your reading"
+          subtitle="Start it from the book’s page, then come back here."
+          action={<Button label="Go back" variant="secondary" onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))} />}
+        />
+      </Screen>
+    );
+  }
 
   return (
     <Screen>

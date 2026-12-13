@@ -6,7 +6,7 @@
 // so back comes here). Pushes open through src/ui/PushBridge.tsx instead,
 // which synthesises the whole back stack.
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, RefreshControl, StyleSheet, View } from 'react-native';
 import { useFocusEffect, useRouter, type Href } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -14,6 +14,7 @@ import { FlashList } from '@shopify/flash-list';
 import { Image } from 'expo-image';
 import * as Haptics from 'expo-haptics';
 import { api, type NotificationItem } from '@/lib/api';
+import { loadErrorSubtitle, stateForError } from '@/lib/useRemote';
 import { track } from '@/lib/events';
 import { useSession } from '@/lib/session';
 import {
@@ -51,7 +52,11 @@ export default function NotificationsScreen() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
-  const [error, setError] = useState(false);
+  // At the bottom, onEndReached may not fire again: a failed page offers Try again (LA-04 F11).
+  const [moreFailed, setMoreFailed] = useState(false);
+  // The focus refresh read a `loading` captured at mount (always true), so it never ran.
+  const loadedOnce = useRef(false);
+  const [error, setError] = useState<ReturnType<typeof stateForError> | null>(null);
   const [pushOff, setPushOff] = useState(false);
 
   const load = useCallback(async () => {
@@ -60,9 +65,10 @@ export default function NotificationsScreen() {
       setItems(page.items);
       setCursor(page.next_cursor);
       setUnread(page.unread_count);
-      setError(false);
-    } catch {
-      setError(true);
+      setError(null);
+      loadedOnce.current = true;
+    } catch (err) {
+      setError(stateForError(err));
     } finally {
       setLoading(false);
     }
@@ -78,7 +84,7 @@ export default function NotificationsScreen() {
   // Coming back from a notification's screen: refresh quietly.
   useFocusEffect(
     useCallback(() => {
-      if (user && !loading) void load();
+      if (user && loadedOnce.current) void load();
       // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [user]),
   );
@@ -86,13 +92,14 @@ export default function NotificationsScreen() {
   const loadMore = async () => {
     if (!cursor || loadingMore) return;
     setLoadingMore(true);
+    setMoreFailed(false);
     try {
       const page = await api.getNotifications({ cursor, limit: PAGE });
       setItems((prev) => mergePages(prev, page.items));
       setCursor(page.next_cursor);
       setUnread(page.unread_count);
     } catch {
-      // The next scroll tries again.
+      setMoreFailed(true);
     } finally {
       setLoadingMore(false);
     }
@@ -126,7 +133,10 @@ export default function NotificationsScreen() {
   if (!user) {
     return (
       <Screen>
-        <EmptyState title="Sign in to see notifications" />
+        <EmptyState
+          title="Sign in to see notifications"
+          action={<Button label="Sign in" variant="secondary" onPress={() => router.push('/auth?mode=login' as any)} />}
+        />
       </Screen>
     );
   }
@@ -234,7 +244,7 @@ export default function NotificationsScreen() {
       ) : error && items.length === 0 ? (
         <EmptyState
           title="Couldn't load notifications"
-          subtitle="Check your connection and try again."
+          subtitle={loadErrorSubtitle(error)}
           action={<Button label="Try again" variant="secondary" onPress={() => void load()} />}
         />
       ) : (
@@ -260,7 +270,18 @@ export default function NotificationsScreen() {
           ListEmptyComponent={
             <EmptyState title="Nothing yet" subtitle="When people react to your reviews, you'll see it here" />
           }
-          ListFooterComponent={loadingMore ? <ActivityIndicator color={c.muted} style={{ margin: space[4] }} /> : null}
+          ListFooterComponent={
+            loadingMore ? (
+              <ActivityIndicator color={c.muted} style={{ margin: space[4] }} />
+            ) : moreFailed ? (
+              <View style={[sheet.row, { gap: space[3], margin: space[4] }]} accessibilityRole="alert">
+                <Txt variant="caption" color="ink2" style={{ flex: 1 }}>
+                  Could not load more.
+                </Txt>
+                <Button label="Try again" variant="secondary" size="sm" onPress={() => void loadMore()} />
+              </View>
+            ) : null
+          }
         />
       )}
     </Screen>

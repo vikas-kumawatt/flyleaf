@@ -27,12 +27,14 @@ import type { AuthorSearchResult } from '@flyleaf/api-client';
 import { addRecent, latestOnly } from '@/lib/searchState';
 import { loadRecents, saveRecents } from '@/lib/recentsStore';
 import { useSession } from '@/lib/session';
+import { loadErrorSubtitle, stateForError } from '@/lib/useRemote';
 import { useGuestShelf } from '@/lib/guest';
 import { useActionGate } from '@/ui/ActionGate';
 import { AddToShelfSheet, type AddToShelfWork } from '@/ui/AddToShelfSheet';
 import { budgetTracker } from '@/lib/budgetTracker';
 import { Button, Chip, Cover, EmptyState, Screen, SegmentedControl, Txt, sheet, SkeletonList } from '@/ui/components';
 import { cover, fontFamilies, space, radius, useTheme } from '@/ui/tokens';
+import { workHref } from '@/lib/workPreview';
 
 
 /** A book in the empty-search "Popular on Flyleaf" row: real catalog works only. */
@@ -61,6 +63,11 @@ export default function DiscoverScreen() {
   const [curatedLists, setCuratedLists] = useState<Shelf[]>([]);
   const [popularBooks, setPopularBooks] = useState<PopularBook[]>([]);
   const [curatedListsLoading, setCuratedListsLoading] = useState(false);
+  // A failed search or list load is not "no results" (LA-04, PRD §6.22).
+  const [searchFailed, setSearchFailed] = useState<ReturnType<typeof stateForError> | null>(null);
+  const [searchRetry, setSearchRetry] = useState(0);
+  const [curatedFailed, setCuratedFailed] = useState<ReturnType<typeof stateForError> | null>(null);
+  const [curatedRetry, setCuratedRetry] = useState(0);
   const [recents, setRecents] = useState<string[]>([]);
   // One guard per screen: only the latest request may set results (A-02-017).
   const [guard] = useState(latestOnly);
@@ -127,20 +134,22 @@ export default function DiscoverScreen() {
       void (async () => {
         try {
           setCuratedListsLoading(true);
+          setCuratedFailed(null);
           const res = await api.browseShelves({ sort: 'ranked', limit: 10 });
           setCuratedLists(res.shelves || []);
-        } catch {
-          // Fallback silently if network offline
+        } catch (err) {
+          setCuratedFailed(stateForError(err));
         } finally {
           setCuratedListsLoading(false);
         }
       })();
     }
-  }, [activeTab, curatedLists.length]);
+  }, [activeTab, curatedLists.length, curatedRetry]);
 
   // 250ms debounce per design.md & PRD §6.22
   useEffect(() => {
     const trimmed = q.trim();
+    setSearchFailed(null);
     if (trimmed.length < 2) {
       setResults([]);
       setShelfResults([]);
@@ -158,10 +167,14 @@ export default function DiscoverScreen() {
         try {
           const found = await api.searchAuthors(trimmed);
           if (current()) setAuthorResults(found);
-        } catch {
+        } catch (err) {
           // Includes a server older than GET /search/authors (404): the
-          // empty state, never an error screen.
-          if (current()) setAuthorResults([]);
+          // empty state, never an error screen. Anything else is a failure.
+          if (current()) {
+            setAuthorResults([]);
+            const kind = stateForError(err);
+            if (kind !== 'missing') setSearchFailed(kind);
+          }
         } finally {
           if (current()) setAuthorLoading(false);
         }
@@ -178,8 +191,11 @@ export default function DiscoverScreen() {
         try {
           const res = await api.browseShelves({ query: trimmed, sort: 'ranked' });
           if (current()) setShelfResults(res.shelves || []);
-        } catch {
-          if (current()) setShelfResults([]);
+        } catch (err) {
+          if (current()) {
+            setShelfResults([]);
+            setSearchFailed(stateForError(err));
+          }
         } finally {
           if (current()) setShelfLoading(false);
         }
@@ -199,10 +215,11 @@ export default function DiscoverScreen() {
             setResults(res.data);
             setSuggestion(res.suggestion);
           }
-        } catch {
+        } catch (err) {
           if (current()) {
             setResults([]);
             setSuggestion(null);
+            setSearchFailed(stateForError(err));
           }
         } finally {
           if (current()) setLoading(false);
@@ -214,7 +231,31 @@ export default function DiscoverScreen() {
         guard.invalidate();
       };
     }
-  }, [q, activeTab]);
+  }, [q, activeTab, searchRetry]);
+
+  // A search outage keeps recent searches in reach (PRD §6.22 "cached recents + clear message", LA-04 F2).
+  const searchFailedAction = (
+    <View style={{ alignItems: 'center', gap: space[3] }}>
+      <Button label="Try again" variant="secondary" onPress={() => setSearchRetry((n) => n + 1)} />
+      {recents.filter((r) => r !== q.trim()).length > 0 ? (
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: space[2] }}>
+          {recents
+            .filter((r) => r !== q.trim())
+            .slice(0, 5)
+            .map((item) => (
+              <Chip
+                key={item}
+                label={item}
+                icon="time-outline"
+                selected={false}
+                onPress={() => handleSelectRecent(item)}
+                accessibilityLabel={`Search for ${item}`}
+              />
+            ))}
+        </View>
+      ) : null}
+    </View>
+  );
 
   const handleSelectRecent = (recentQuery: string) => {
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
@@ -508,6 +549,12 @@ export default function DiscoverScreen() {
               <Txt variant="displayM">Featured community lists</Txt>
               {curatedListsLoading && curatedLists.length === 0 ? (
                 <SkeletonList rows={4} lead="cover" style={{ paddingHorizontal: 0 }} />
+              ) : curatedFailed && curatedLists.length === 0 ? (
+                <EmptyState
+                  title="Couldn’t load community lists"
+                  subtitle={loadErrorSubtitle(curatedFailed)}
+                  action={<Button label="Try again" variant="secondary" onPress={() => setCuratedRetry((n) => n + 1)} />}
+                />
               ) : curatedLists.length === 0 ? (
                 <EmptyState
                   title="No community lists yet"
@@ -531,7 +578,7 @@ export default function DiscoverScreen() {
                   {popularBooks.map((book) => (
                     <Pressable
                       key={book.id}
-                      onPress={() => router.push(`/work/${book.id}`)}
+                      onPress={() => router.push(workHref(book.id, book) as any)}
                       accessibilityRole="button"
                       accessibilityLabel={book.author ? `${book.title} by ${book.author}` : book.title}
                       style={({ pressed }) => ({ width: cover[tileCover].width, gap: space[2], opacity: pressed ? 0.7 : 1 })}
@@ -567,6 +614,12 @@ export default function DiscoverScreen() {
           ListEmptyComponent={
             authorLoading ? (
               <SkeletonList rows={6} lead="avatar" />
+            ) : searchFailed ? (
+              <EmptyState
+                title="Search isn’t working right now"
+                subtitle={loadErrorSubtitle(searchFailed)}
+                action={searchFailedAction}
+              />
             ) : (
               <EmptyState
                 title={`No authors match "${q.trim()}"`}
@@ -622,6 +675,12 @@ export default function DiscoverScreen() {
           ListEmptyComponent={
             shelfLoading ? (
               <SkeletonList rows={4} lead="cover" style={{ paddingHorizontal: 0, paddingTop: 0 }} />
+            ) : searchFailed ? (
+              <EmptyState
+                title="Search isn’t working right now"
+                subtitle={loadErrorSubtitle(searchFailed)}
+                action={searchFailedAction}
+              />
             ) : (
               <EmptyState
                 title={`No lists found for “${q}”`}
@@ -641,6 +700,12 @@ export default function DiscoverScreen() {
           ListEmptyComponent={
             loading ? (
               <SkeletonList rows={5} lead="cover" style={{ paddingHorizontal: 0, paddingTop: 0 }} />
+            ) : searchFailed ? (
+              <EmptyState
+                title="Search isn’t working right now"
+                subtitle={loadErrorSubtitle(searchFailed)}
+                action={searchFailedAction}
+              />
             ) : (
               <EmptyState
                 title={`No results for “${q}”`}
@@ -681,7 +746,7 @@ export default function DiscoverScreen() {
                   void Haptics.selectionAsync();
                   rememberQuery();
                   budgetTracker.searchRowOpened(item.id);
-                  router.push(`/work/${item.id}`);
+                  router.push(workHref(item.id, item) as any);
                 }}
                 onLongPress={() => {
                   void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);

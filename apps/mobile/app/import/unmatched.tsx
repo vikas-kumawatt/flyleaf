@@ -25,6 +25,7 @@ import {
   type ImportResponse,
   type Work,
 } from '@/lib/api';
+import { loadErrorSubtitle, stateForError } from '@/lib/useRemote';
 import {
   Button,
   Cover,
@@ -43,19 +44,30 @@ export default function UnmatchedReviewScreen() {
   const [importJob, setImportJob] = useState<ImportResponse | null>(null);
   const [rows, setRows] = useState<ImportRowItem[]>([]);
   const [loading, setLoading] = useState(true);
+  // A failed load is not "every book is sorted" (LA-04).
+  const [failed, setFailed] = useState<ReturnType<typeof stateForError> | null>(null);
 
   // Active search per rowNo: { [rowNo]: { query: string, results: Work[], loading: boolean } }
   const [searchStates, setSearchStates] = useState<
-    Record<number, { query: string; results: Work[]; loading: boolean }>
+    Record<number, RowSearch>
   >({});
+
+  // `failed` and `searched` tell a failed search and "no matches" apart from not searched yet (LA-04 F15).
+  type RowSearch = { query: string; results: Work[]; loading: boolean; failed?: boolean; searched?: boolean };
 
   const [resolvingRow, setResolvingRow] = useState<number | null>(null);
   const [skippingRow, setSkippingRow] = useState<number | null>(null);
 
   const loadData = useCallback(async () => {
-    if (!id) return;
+    if (!id) {
+      // A link without an import id: nothing to load, and no skeleton for ever.
+      setFailed('missing');
+      setLoading(false);
+      return;
+    }
     try {
       setLoading(true);
+      setFailed(null);
       const [jobRes, rowsRes] = await Promise.all([
         api.getImport(id),
         api.getImportRows(id, { state: 'unmatched', limit: 100 }),
@@ -64,7 +76,7 @@ export default function UnmatchedReviewScreen() {
       setRows(rowsRes.rows);
 
       // Initialize search state for each row with its raw title
-      const initialSearch: Record<number, { query: string; results: Work[]; loading: boolean }> = {};
+      const initialSearch: Record<number, RowSearch> = {};
       for (const r of rowsRes.rows) {
         const raw = r.raw as Record<string, string>;
         const title = raw.Title || raw.title || raw['Book Title'] || '';
@@ -75,8 +87,8 @@ export default function UnmatchedReviewScreen() {
         };
       }
       setSearchStates(initialSearch);
-    } catch (err: any) {
-      Alert.alert('Error', err.message || 'Failed to load unmatched items.');
+    } catch (err) {
+      setFailed(stateForError(err));
     } finally {
       setLoading(false);
     }
@@ -112,23 +124,18 @@ export default function UnmatchedReviewScreen() {
 
     try {
       const results = await api.search(trimmed);
-      setSearchStates((prev) => ({
-        ...prev,
-        [rowNo]: {
-          query: q,
-          results: results.slice(0, 5),
-          loading: false,
-        },
-      }));
+      // A slower answer to an earlier query for this row is dropped.
+      setSearchStates((prev) =>
+        prev[rowNo]?.query !== q
+          ? prev
+          : { ...prev, [rowNo]: { query: q, results: results.slice(0, 5), loading: false, searched: true } },
+      );
     } catch {
-      setSearchStates((prev) => ({
-        ...prev,
-        [rowNo]: {
-          query: q,
-          results: [],
-          loading: false,
-        },
-      }));
+      setSearchStates((prev) =>
+        prev[rowNo]?.query !== q
+          ? prev
+          : { ...prev, [rowNo]: { query: q, results: [], loading: false, failed: true, searched: true } },
+      );
     }
   };
 
@@ -224,6 +231,14 @@ export default function UnmatchedReviewScreen() {
       <ScrollView contentContainerStyle={{ padding: space[4], paddingBottom: insets.bottom + space[8] }}>
         {loading ? (
           <SkeletonList lead="cover" rows={4} style={{ paddingHorizontal: 0, paddingTop: 0 }} />
+        ) : failed === 'missing' ? (
+          <EmptyState title="This import isn’t available" subtitle="It may have been removed, or the link is out of date." />
+        ) : failed ? (
+          <EmptyState
+            title="Couldn’t load unmatched books"
+            subtitle={loadErrorSubtitle(failed)}
+            action={<Button label="Try again" variant="secondary" onPress={() => void loadData()} />}
+          />
         ) : rows.length === 0 ? (
           <EmptyState
             title="Every book is sorted"
@@ -287,6 +302,20 @@ export default function UnmatchedReviewScreen() {
                       <ActivityIndicator size="small" color={c.muted} style={{ marginRight: space[2] }} />
                     )}
                   </View>
+
+                  {!sState.loading && sState.failed ? (
+                    <View style={[sheet.row, { gap: space[2] }]}>
+                      <Txt variant="caption" color="muted" style={{ flex: 1 }}>
+                        Couldn’t search right now.
+                      </Txt>
+                      <Button label="Try again" variant="secondary" size="sm" onPress={() => void handleSearch(row.row_no, sState.query)} />
+                    </View>
+                  ) : null}
+                  {!sState.loading && sState.searched && !sState.failed && sState.results.length === 0 ? (
+                    <Txt variant="caption" color="muted">
+                      No books match. Try other words, or skip this one.
+                    </Txt>
+                  ) : null}
 
                   {/* Catalog Candidates List */}
                   {sState.results.length > 0 && (

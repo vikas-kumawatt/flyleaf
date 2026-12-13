@@ -9,6 +9,7 @@ import { StyleSheet } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { api } from '@/lib/api';
+import { loadErrorSubtitle, stateForError } from '@/lib/useRemote';
 import { Screen, Txt, Button, Card, SkeletonHeader, SkeletonList } from '@/ui/components';
 import { useTheme, space } from '@/ui/tokens';
 
@@ -18,6 +19,9 @@ export default function UsernameLinkScreen() {
   const router = useRouter();
   const { username } = useLocalSearchParams<{ username: string }>();
   const [error, setError] = useState<string | null>(null);
+  // Only a 404 is "not available"; offline or a server error can be retried (LA-04).
+  const [retryable, setRetryable] = useState<'server' | 'error' | null>(null);
+  const [retry, setRetry] = useState(0);
 
   useEffect(() => {
     let active = true;
@@ -30,13 +34,19 @@ export default function UsernameLinkScreen() {
       .then((profile) => {
         if (active) router.replace(`/user/${profile.id}` as any);
       })
-      .catch(() => {
-        if (active) setError('This account could not be found');
+      .catch((err) => {
+        if (!active) return;
+        const kind = stateForError(err);
+        if (kind === 'missing') setError('This account could not be found');
+        else {
+          setRetryable(kind);
+          setError(loadErrorSubtitle(kind));
+        }
       });
     return () => {
       active = false;
     };
-  }, [username, router]);
+  }, [username, router, retry]);
 
   if (!error) {
     return (
@@ -52,11 +62,23 @@ export default function UsernameLinkScreen() {
     <Screen style={[styles.center, { backgroundColor: c.ground, padding: space[4] }]}>
       <Card style={styles.card}>
         <Txt variant="title" style={{ textAlign: 'center' }}>
-          Not available
+          {retryable ? 'Couldn’t open this profile' : 'Not available'}
         </Txt>
         <Txt variant="body" color="muted" style={{ textAlign: 'center' }}>
           {error}
         </Txt>
+        {retryable ? (
+          <Button
+            variant="secondary"
+            label="Try again"
+            onPress={() => {
+              setRetryable(null);
+              setError(null);
+              setRetry((n) => n + 1);
+            }}
+            style={{ alignSelf: 'stretch' }}
+          />
+        ) : null}
         <Button variant="primary" label="Go home" onPress={() => router.replace('/' as any)} style={{ alignSelf: 'stretch' }} />
       </Card>
     </Screen>
