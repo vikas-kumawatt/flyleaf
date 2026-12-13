@@ -177,10 +177,10 @@ Each needed copy or behaviour the PRD did not give. The owner chose D6, D7, D8 a
   - Content settings: a save that succeeded stays saved even if the refresh after it fails.
   - Delete account: once the delete call succeeds, nothing after it can show "Nothing was deleted". `signOut` already caught its own steps (`sessionFlow.ts`), so this second case was never reachable; the split guards against it anyway.
 - **F18:** Account settings for a guest: "Not signed in" / "Sign in to manage your account".
-
-### Still open
-
-- **F19:** `OfflineRepository.finishRead` and `dnfRead` (and other `UPDATE reads … WHERE id = ?` writes) are not scoped to `user_id`. Found while testing D5; it was not changed here.
+- **F19:** One account on a shared phone can no longer change another account's local read. Found while testing D5 and fixed separately.
+  - The `UPDATE reads` in `finishRead`, `dnfRead`, `saveProgress` and `saveReview` add `AND user_id = ?`. Finish and DNF on another account's read now throw `ReadNotFoundError` and queue nothing.
+  - `saveProgress`, `saveReview` and `deleteRead` throw `ReadNotFoundError` before writing or queueing when the id is another account's local read. `progress_events` has no `user_id`, so this also covers its insert and delete. A read this phone has not cached is handled as before.
+  - Five repository tests on a real SQLite driver cover finish, DNF, progress, review and delete.
 
 ## Not verified
 
