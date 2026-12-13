@@ -60,6 +60,8 @@ export default function CommentThreadScreen() {
   const [cursor, setCursor] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
+  // onEndReached may not fire again at the bottom, so a failed page offers Try again (LA-04 F3).
+  const [moreFailed, setMoreFailed] = useState(false);
   // Only a 404 means the read is gone; offline or a server error can be retried (LA-04).
   const [failed, setFailed] = useState<ReturnType<typeof stateForError> | null>(null);
   const [draft, setDraft] = useState('');
@@ -93,12 +95,14 @@ export default function CommentThreadScreen() {
   const loadMore = async () => {
     if (!readId || !cursor || loadingMore) return;
     setLoadingMore(true);
+    setMoreFailed(false);
     try {
       const res = await api.getReadComments(readId, { cursor, limit: 50 });
       setComments((prev) => mergeCommentPages(prev, res.comments));
       setCursor(res.next_cursor);
     } catch {
-      // Keep what we have; the user can scroll again.
+      // Keep what we have.
+      setMoreFailed(true);
     } finally {
       setLoadingMore(false);
     }
@@ -239,7 +243,16 @@ export default function CommentThreadScreen() {
               />
             }
             ListFooterComponent={
-              loadingMore ? <ActivityIndicator color={c.muted} style={{ marginVertical: space[3] }} /> : null
+              loadingMore ? (
+                <ActivityIndicator color={c.muted} style={{ marginVertical: space[3] }} />
+              ) : moreFailed ? (
+                <View style={[sheet.row, { gap: space[3], marginVertical: space[3] }]} accessibilityRole="alert">
+                  <Txt variant="caption" color="ink2" style={{ flex: 1 }}>
+                    Could not load more.
+                  </Txt>
+                  <Button label="Try again" variant="secondary" size="sm" onPress={() => void loadMore()} />
+                </View>
+              ) : null
             }
             renderItem={({ item, index }) => (
               <View

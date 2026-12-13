@@ -4,6 +4,7 @@
 
 import React, { useState, useEffect, useCallback } from 'react';
 import {
+  Alert,
   View,
   ScrollView,
   Pressable,
@@ -67,6 +68,8 @@ export default function FollowRequestsScreen() {
       await api.acceptFollowRequest(requesterId);
       setRequests((prev) => prev.filter((r) => r.id !== requesterId));
     } catch {
+      // Say so: otherwise the request just reappears (LA-04 D12).
+      Alert.alert('Couldn’t accept', 'Try again.');
       void fetchRequests();
     } finally {
       setProcessingId(null);
@@ -80,6 +83,8 @@ export default function FollowRequestsScreen() {
       await api.rejectFollowRequest(requesterId);
       setRequests((prev) => prev.filter((r) => r.id !== requesterId));
     } catch {
+      // Say so: otherwise the request just reappears (LA-04 D12).
+      Alert.alert('Couldn’t decline', 'Try again.');
       void fetchRequests();
     } finally {
       setProcessingId(null);

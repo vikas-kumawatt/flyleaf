@@ -25,6 +25,7 @@ export default function VerifyEmailScreen() {
   // Offline or a server error: say which, and let the reader try again (LA-04).
   const [failure, setFailure] = useState<ReturnType<typeof stateForError>>('error');
   const [attempt, setAttempt] = useState(0);
+  const [sending, setSending] = useState(false);
   const started = useRef(false);
 
   useEffect(() => {
@@ -49,11 +50,16 @@ export default function VerifyEmailScreen() {
       router.replace('/auth?mode=login' as any);
       return;
     }
+    // A double tap sends one email, not two (LA-04 F14).
+    if (sending) return;
+    setSending(true);
     try {
       await api.resendVerification();
       setNotice('We sent a new link. Check your inbox.');
     } catch {
       setNotice('We could not send the email. Try again in a minute.');
+    } finally {
+      setSending(false);
     }
   };
 
@@ -92,6 +98,7 @@ export default function VerifyEmailScreen() {
               label={user ? 'Send a new link' : 'Sign in to send a new link'}
               variant="primary"
               onPress={() => void sendNewLink()}
+              loading={sending}
             />
           </>
         )}

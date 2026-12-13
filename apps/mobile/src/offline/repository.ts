@@ -27,6 +27,14 @@ function randomUUID(): string {
 
 // One user's view of the local store: reads are filtered to that user and
 // every queued write is theirs (audit 07, A-07-002).
+/** Finishing or stopping a read this phone does not have (LA-04 D5). */
+export class ReadNotFoundError extends Error {
+  constructor(readId: string) {
+    super(`No read ${readId} on this phone`);
+    this.name = 'ReadNotFoundError';
+  }
+}
+
 export class OfflineRepository {
   private queue: MutationQueue;
 
@@ -171,7 +179,7 @@ export class OfflineRepository {
 
     await this.db.transaction(async (tx) => {
       readId = await this.resolveReadId(readId, tx);
-      await tx.run(
+      const updated = await tx.run(
         `UPDATE reads SET
           status = 'finished',
           finished_at = ?,
@@ -193,6 +201,8 @@ export class OfflineRepository {
           readId,
         ],
       );
+      // No such read on this phone: queue nothing the server would refuse (LA-04 D5).
+      if (updated.rowsAffected === 0) throw new ReadNotFoundError(readId);
 
       await this.queue.enqueue('read', readId, 'finish_read', {
         finished_at: finishedAt,
@@ -234,7 +244,7 @@ export class OfflineRepository {
 
     await this.db.transaction(async (tx) => {
       readId = await this.resolveReadId(readId, tx);
-      await tx.run(
+      const updated = await tx.run(
         `UPDATE reads SET
           status = 'dnf',
           abandoned_at = ?,
@@ -255,6 +265,8 @@ export class OfflineRepository {
           readId,
         ],
       );
+      // No such read on this phone: queue nothing the server would refuse (LA-04 D5).
+      if (updated.rowsAffected === 0) throw new ReadNotFoundError(readId);
 
       await this.queue.enqueue('read', readId, 'dnf_read', {
         abandoned_page: opts.abandonedPage ?? null,

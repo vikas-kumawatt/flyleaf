@@ -115,7 +115,7 @@ describe('a failed load is not "no results" or "nothing here"', () => {
     ['read/[id]/comments.tsx', 'title="Couldn’t load comments"', '<FlatList'],
     ['diary.tsx', 'syncFailed && reads.length === 0', '<DiaryView reads={reads} />'],
     ['stats.tsx', '!stats && failed ? (', ') : statsEmpty(stats) ? ('],
-    ['wall.tsx', 'failed && reads.length === 0', 'title="No covers to display"'],
+    ['wall.tsx', 'failed && reads.length === 0', "'No covers to display'"],
     ['shelf/deleted.tsx', 'failed && shelves.length === 0', 'title="Nothing deleted recently"'],
     ['moderation/[id].tsx', 'failed && !notice ? (', '<Card style'],
   ];
@@ -150,7 +150,9 @@ describe('a failed load is not "no results" or "nothing here"', () => {
 
   test('shelf detail: a failed refresh keeps a shelf that already loaded', () => {
     const src = read('shelf/[id].tsx');
-    assert.match(src, /if \(!loadedOnce\.current\) \{\s*Alert\.alert\('Shelf unavailable'/);
+    // A first load that fails is an inline state (F9); a refresh that fails keeps the shelf.
+    assert.match(src, /if \(!loadedOnce\.current\) setFailed\(stateForError\(err\)\);/);
+    before(src, 'if (!shelf && failed)', 'if (!shelf) {', 'shelf/[id].tsx');
   });
 });
 
@@ -223,5 +225,139 @@ describe('a server error is not the reader’s connection', () => {
   test('home: a failed refresh says "offline" only when it was', () => {
     const src = read('(tabs)/index.tsx');
     assert.match(src, /failureKind === 'error'\s*\? 'You are offline\./);
+  });
+});
+
+// Second pass: the owner's decisions (D1–D12) and the follow-ups (F1–F18).
+describe('LA-04 decisions and follow-ups', () => {
+  test('D1 home: an empty Popular feed says so and points to Discover', () => {
+    const src = read('(tabs)/index.tsx');
+    assert.match(src, /feed\.servedTab !== null/);
+    assert.match(src, /Nothing here yet/);
+  });
+
+  test('D2 series: no books means no progress card and an empty state', () => {
+    const src = read('series/[id].tsx');
+    assert.match(src, /total > 0 \?/);
+    assert.match(src, /No books in this series yet/);
+  });
+
+  test('D4 review: a removed review is a tombstone, not "not available"', () => {
+    const src = read('review/[id].tsx');
+    before(src, "failed === 'missing'", 'This review was removed', 'review/[id].tsx');
+  });
+
+  for (const file of ['finish/[id].tsx', 'dnf/[id].tsx']) {
+    test(`D5 ${file}: a book not in this reader's reading says so, and no user ends the skeleton`, () => {
+      const src = read(file);
+      assert.match(src, /if \(!loading && !read\)/);
+      assert.match(src, /This book isn’t in your reading/);
+      assert.match(src, /if \(!user\) \{\s*if \(mounted\) setLoading\(false\);/);
+    });
+  }
+
+  test('D6/D7 reading: a failed first sync is said, and the PRD copy for an empty queue', () => {
+    const src = read('(tabs)/reading.tsx');
+    assert.match(src, /syncFailed && reads\.length === 0/);
+    assert.match(src, /Nothing saved yet/);
+    assert.doesNotMatch(src, /Your queue is clear/);
+  });
+
+  test('D9 book detail: Mute reflects whether the book is muted', () => {
+    assert.match(read('work/[id].tsx'), /\.getMutes\(\)[\s\S]{0,200}setIsMuted\(/);
+  });
+
+  test('D10/F10 profile: blocked, failed and deleted are three different screens', () => {
+    const src = read('user/[id].tsx');
+    before(src, 'You blocked @', 'Couldn’t load this profile', 'user/[id].tsx');
+    before(src, 'Couldn’t load this profile', 'This account no longer exists', 'user/[id].tsx');
+    assert.match(src, /api\.unblockUser\(/);
+  });
+
+  test('D11 another reader’s empty wall and stats are in the third person', () => {
+    assert.match(read('wall.tsx'), /No finished books to show yet/);
+    assert.match(read('stats.tsx'), /statsEmpty\(stats\) && isOtherUser/);
+  });
+
+  test('D12 requests: a failed accept or decline says so', () => {
+    const src = read('profile/requests.tsx');
+    assert.match(src, /Couldn’t accept/);
+    assert.match(src, /Couldn’t decline/);
+  });
+
+  test('F1 import banner: a gone import stops polling and says so', () => {
+    const src = ui('ImportProgressBanner.tsx');
+    assert.match(src, /stopOn: \(err\) => stateForError\(err\) === 'missing'/);
+    assert.match(src, /This import is no longer available\./);
+  });
+
+  test('F5 book detail: the cover and title it was opened with show while it loads', () => {
+    const src = read('work/[id].tsx');
+    assert.match(src, /preview=\{remote\.state === 'loading' \? previewFromParams\(previewParams\) : null\}/);
+    assert.match(ui('RemoteStatus.tsx'), /preview \?/);
+  });
+
+  test('F6 composer: no posting until the prefill lands, and a failed post is said on screen', () => {
+    const src = read('review/compose/[id].tsx');
+    assert.match(src, /disabled=\{submitting \|\| loading \|\| prefillFailed !== null/);
+    assert.match(src, /if \(loading \|\| prefillFailed\) return;/);
+    assert.match(src, /editable=\{!loading\}/);
+    assert.match(src, /setPostError\(/);
+    assert.doesNotMatch(src, /Alert\.alert\('Error'/);
+  });
+
+  for (const file of ['log.tsx', 'profile/favourites.tsx']) {
+    test(`F7/F15 ${file}: only the latest search is shown`, () => {
+      const src = read(file);
+      assert.match(src, /latestOnly/);
+      assert.match(src, /if \(current\(\)\)/);
+    });
+  }
+
+  test('F8 scanner: a camera denied for good opens Settings', () => {
+    const src = read('scanner.tsx');
+    assert.match(src, /!permission\.canAskAgain/);
+    assert.match(src, /Linking\.openSettings\(\)/);
+  });
+
+  for (const file of ['shelf/[id].tsx', 'shelf/[id]/edit.tsx', 'shelf/[id]/reorder.tsx']) {
+    test(`F9 ${file}: a failed load stays on screen with Try again`, () => {
+      const src = read(file);
+      assert.match(src, /<RemoteStatus/);
+      assert.doesNotMatch(src, /router\.back\(\);\s*\}\s*finally/);
+    });
+  }
+
+  test('F9 shared shelf link: never the raw error, and a retry when it can help', () => {
+    const src = read('u/[username]/shelves/[slug].tsx');
+    assert.doesNotMatch(src, /err\?\.message/);
+    assert.match(src, /label="Try again"/);
+  });
+
+  test('F11 notifications: focus refresh runs, and a failed page offers Try again', () => {
+    const src = read('notifications.tsx');
+    assert.match(src, /if \(user && loadedOnce\.current\) void load\(\);/);
+    assert.match(src, /moreFailed \?/);
+  });
+
+  test('F13 sync issues: "everything is synced" waits for the queue', () => {
+    const src = read('sync-issues.tsx');
+    before(src, "status === 'loading'", 'title="Everything is synced"', 'sync-issues.tsx');
+  });
+
+  test('F16 reports: a failed decisions load is not "no decisions"', () => {
+    assert.match(read('profile/reports.tsx'), /noticesFailed && notices\.length === 0/);
+  });
+
+  test('F17 a saved setting or a deleted account is never reported as failed afterwards', () => {
+    assert.match(read('profile/content.tsx'), /await refreshUser\(\)\.catch\(/);
+    const del = read('profile/delete-account.tsx');
+    before(del, 'setError(deleteErrorMessage(err))', 'await signOut()', 'profile/delete-account.tsx');
+  });
+
+  test('F18 account settings: a guest sees why, not a blank screen', () => {
+    const src = read('settings/account.tsx');
+    assert.doesNotMatch(src, /if \(!user\) return null;/);
+    assert.match(src, /Not signed in/);
   });
 });

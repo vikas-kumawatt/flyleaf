@@ -4,18 +4,22 @@
 import React from 'react';
 import { View } from 'react-native';
 import { loadErrorSubtitle, type RemoteState } from '@/lib/useRemote';
-import { Button, EmptyState, Screen, Skeleton, SkeletonHeader, SkeletonList, sheet } from '@/ui/components';
+import type { WorkPreview } from '@/lib/workPreview';
+import { Button, Cover, EmptyState, Screen, Skeleton, SkeletonHeader, SkeletonList, Txt, sheet } from '@/ui/components';
 import { space } from '@/ui/tokens';
 
 export function RemoteStatus({
   remote,
   noun,
   onRetry,
+  preview,
 }: {
   remote: RemoteState<unknown>;
   /** "book", "author", "series" */
   noun: string;
   onRetry: () => void;
+  /** A book's cover and title from the link that opened it, drawn while the rest loads (LA-04 F5). */
+  preview?: WorkPreview | null;
 }) {
   if (remote.state === 'loading') {
     // Shape-matched to the screen that will replace it (design.md §5).
@@ -32,7 +36,23 @@ export function RemoteStatus({
             </>
           ) : (
             <>
-              <SkeletonHeader lead={noun === 'book' ? 'cover' : 'avatar'} />
+              {preview ? (
+                <View style={[sheet.pad, sheet.rowTop, { gap: space[4] }]}>
+                  <Cover coverId={preview.coverId} title={preview.title} author={preview.author ?? undefined} size="m" />
+                  <View style={{ flex: 1, gap: space[2] }}>
+                    <Txt variant="displayM" numberOfLines={3}>
+                      {preview.title}
+                    </Txt>
+                    {preview.author ? (
+                      <Txt variant="body" color="ink2" numberOfLines={1}>
+                        {preview.author}
+                      </Txt>
+                    ) : null}
+                  </View>
+                </View>
+              ) : (
+                <SkeletonHeader lead={noun === 'book' ? 'cover' : 'avatar'} />
+              )}
               <View style={[sheet.pad, { gap: space[2] }]}>
                 {['100%', '94%', '88%', '60%'].map((w, i) => (
                   <Skeleton key={i} width={w as `${number}%`} height={14} />

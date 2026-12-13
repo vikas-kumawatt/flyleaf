@@ -11,6 +11,7 @@ import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { api, type ImportResponse } from '@/lib/api';
 import { startImportPolling } from '@/lib/importPolling';
+import { stateForError } from '@/lib/useRemote';
 import { formatEta, importEtaSeconds, type ProgressSample } from '@/lib/homeFeed';
 import { Card, Txt, ProgressBar, Button, sheet } from '@/ui/components';
 import { space, useTheme } from '@/ui/tokens';
@@ -20,6 +21,13 @@ export interface ImportProgressBannerProps {
   initialData?: ImportResponse;
   onComplete?: (data: ImportResponse) => void;
   onDismiss?: () => void;
+}
+
+function importStatusError(kind: ReturnType<typeof stateForError>): string {
+  if (kind === 'missing') return 'This import is no longer available.';
+  return kind === 'error'
+    ? 'Couldn’t refresh the import status. Check your connection.'
+    : 'Couldn’t refresh the import status. Trying again.';
 }
 
 export function ImportProgressBanner({
@@ -32,7 +40,8 @@ export function ImportProgressBanner({
   const router = useRouter();
 
   const [job, setJob] = useState<ImportResponse | null>(initialData ?? null);
-  const [error, setError] = useState<string | null>(null);
+  // Shown, not just stored (LA-04 F1): otherwise a stale banner looks live.
+  const [error, setError] = useState<ReturnType<typeof stateForError> | null>(null);
   // Progress over time, for the ETA (A-12-023: rows per second × rows left, once there are two samples).
   const [samples, setSamples] = useState<ProgressSample[]>([]);
   // The latest callback, without restarting the polling when it changes
@@ -54,7 +63,9 @@ export function ImportProgressBanner({
         onDone: (data) => {
           if (data.state === 'completed') onCompleteRef.current?.(data);
         },
-        onError: (err: any) => setError(err?.message || 'Failed to fetch import status'),
+        onError: (err) => setError(stateForError(err)),
+        // A 404: the import is gone, so stop asking every 2 seconds.
+        stopOn: (err) => stateForError(err) === 'missing',
       }),
     [importId],
   );
@@ -63,9 +74,9 @@ export function ImportProgressBanner({
     return (
       <Card style={styles.container}>
         <View style={sheet.row}>
-          <ActivityIndicator size="small" color={c.muted} style={{ marginRight: space[2] }} />
+          {error ? null : <ActivityIndicator size="small" color={c.muted} style={{ marginRight: space[2] }} />}
           <Txt variant="caption" color="muted">
-            Connecting to the import service…
+            {error ? importStatusError(error) : 'Connecting to the import service…'}
           </Txt>
         </View>
       </Card>
@@ -168,6 +179,13 @@ export function ImportProgressBanner({
           Your import is in the queue. Processing will begin shortly…
         </Txt>
       )}
+
+      {/* Polling failed: what is shown may be out of date */}
+      {error && !isCompleted && !isFailed ? (
+        <Txt variant="caption" color="muted" style={{ marginTop: space[2] }}>
+          {importStatusError(error)}
+        </Txt>
+      ) : null}
 
       {/* Failure Message */}
       {isFailed && (

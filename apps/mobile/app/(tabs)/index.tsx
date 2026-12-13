@@ -383,6 +383,16 @@ export default function HomeScreen() {
         />
       );
     }
+    // Popular answered with nothing (before launch it can): never a blank screen (§6.13, LA-04 D1).
+    if (feed.servedTab !== null) {
+      return (
+        <EmptyState
+          title="Nothing here yet"
+          subtitle="Readers’ finishes and reviews show up here as people join."
+          action={<Button label="Discover books" variant="secondary" onPress={() => router.push('/(tabs)/discover' as any)} />}
+        />
+      );
+    }
     return null;
   })();
 

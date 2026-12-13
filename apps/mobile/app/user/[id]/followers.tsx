@@ -46,6 +46,8 @@ export default function FollowersScreen() {
   const [processingId, setProcessingId] = useState<string | null>(null);
   const [more, setMore] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
+  // Inline above the button rather than an Alert (LA-04 F3).
+  const [moreFailed, setMoreFailed] = useState(false);
 
   const fetchFollowers = useCallback(async () => {
     if (!id) return;
@@ -73,13 +75,14 @@ export default function FollowersScreen() {
     if (!id || loadingMore) return;
     try {
       setLoadingMore(true);
+      setMoreFailed(false);
       const res = await api.getFollowers(id, { limit: FOLLOW_PAGE_SIZE, offset: users.length });
       const next = appendFollowPage(users, res.users);
       setUsers(next);
       setTotal(res.total);
       setMore(hasMoreFollows(next.length, res.total, res.users.length));
     } catch {
-      Alert.alert('Could not load more', 'We could not reach Flyleaf. Try again in a moment.');
+      setMoreFailed(true);
     } finally {
       setLoadingMore(false);
     }
@@ -258,6 +261,11 @@ export default function FollowersScreen() {
             ))}
           </View>
         )}
+        {!loading && !notFound && more && moreFailed ? (
+          <Txt variant="caption" color="ink2" style={{ marginTop: space[4], textAlign: 'center' }}>
+            Could not load more. Try again.
+          </Txt>
+        ) : null}
         {!loading && !notFound && more ? (
           <Button
             label={loadingMore ? 'Loading…' : 'Show more'}

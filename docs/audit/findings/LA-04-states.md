@@ -20,7 +20,7 @@
   - Error titles follow the existing "Couldn’t load …" pattern (`RemoteStatus`, the feed, notifications).
   - "Search isn’t working right now" for Discover search.
   - "Couldn’t search right now." for Log and Current read.
-  - No new empty-state copy was written: every new empty state is listed under DECISION NEEDED.
+  - First pass: no new empty-state copy; each one was raised as a decision. Second pass: the copy chosen for D1–D12 is listed under Decisions.
 - **Header check (LA-02 note).** Every route file is registered in `app/_layout.tsx`; the check compared the files under `app/` with the `Stack.Screen` names and found none missing. No screen sets `headerShown: true`, and the stack's default is `false`. The `app/profile/*` screens are registered: commit 9c2ce59 (1 Nov 2026, "double headers") added them after the LA-02 note of 24 Oct. No doubled header is possible from the stack. **A look on a phone is still worth doing.**
 
 ## Matrix
@@ -29,7 +29,9 @@ Legend:
 - **ok:** matches the PRD, or is sensible where the PRD is silent.
 - **FIXED:** changed in this task, with a test in `load-states.test.ts`.
 - **DECISION:** see the list below.
-- **FOLLOW-UP:** a real gap not fixed here, see the list below.
+- **FOLLOW-UP:** a real gap the first pass left, see the list below.
+
+The table is the first-pass audit. Every DECISION and FOLLOW-UP in it was closed in the second pass on 13 Dec 2026 (D8 by keeping the current behaviour); the lists below say how.
 
 ### Tabs
 
@@ -116,57 +118,72 @@ Legend:
 | `settings/privacy`, `settings/notifications` | SkeletonSettings | n/a | EmptyState + Try again; inline save error | 5xx blamed the connection | FIXED copy |
 | `+native-intent` | — | — | Bad link falls back | none | ok |
 
-## DECISION NEEDED
+## Decisions (resolved 13 Dec 2026)
 
-The fix in each case depends on copy or behaviour the PRD does not give. A recommendation follows each.
+Each needed copy or behaviour the PRD did not give. The owner chose D6, D7, D8 and D11; the rest follow the recommendation that was written here.
 
-1. **D1: Home, Popular with nothing in it.** §6.13 assumes Popular is never empty, but before launch it can be. Today the screen is blank. *Recommend:* an EmptyState, e.g. "Nothing here yet" / "Readers' finishes and reviews show up here as people join", with a Discover button.
-2. **D2: Series with no entries.** The screen shows "0 of 0 read · 0%". *Recommend:* hide the progress line and show "No books in this series yet".
-3. **D3: Editions, empty with the filter already on All.** The screen says "Choose All". *Recommend:* "No editions listed for this book".
-4. **D4: Deleted review.** §6.26 asks for a tombstone ("This review was removed"). The 404 now shows RemoteStatus's "This review isn’t available / It may have been removed, or the link is out of date." Accept that wording, or add the tombstone?
-5. **D5: Finish / DNF when the read is not on this phone, or there is no user.** The skeleton never ends today. Ending it would show a form that either does nothing (no user) or queues a write the server will refuse (no read). *Recommend:* an EmptyState "This book isn’t in your reading" with a button to the book, and a repository-level check that the `UPDATE` touched a row.
-6. **D6: Fresh install, offline, empty Reading tab.** The PRD says "never block". Should "Nothing on the go" carry a caption saying the library has not synced yet? (Diary and Wall now show an error in that case.)
-7. **D7: Copy drift.** Want to read says "Your queue is clear"; §6.19 says "Nothing saved yet" + Discover shortcut. Which wins?
-8. **D8: Profile Wall threshold.** It shows from 1 book; §6.37a says hide it under 4.
-9. **D9: Mute state on Book detail.** `isMuted` is never loaded, so a muted book shows "Mute". This needs the API to return it on `Work` (not verified whether it does).
-10. **D10: Another reader's profile after you block them.** It says "Reader not found". *Recommend:* "You blocked @name" with Unblock.
-11. **D11: Third-person empty copy.** Another reader's empty Wall and Stats say "you" / "your".
-12. **D12: Follow request accept / decline failure.** It is silent and the request reappears. *Recommend:* the house action-failure Alert ("Couldn’t accept. Try again.").
+1. **D1: Home, Popular with nothing in it.** Was a blank screen. **Done:** EmptyState "Nothing here yet" / "Readers’ finishes and reviews show up here as people join." with Discover books, shown only once a tab has been served (`feed.servedTab !== null`).
+2. **D2: Series with no entries.** Was "0 of 0 read · 0%". **Done:** the progress card is hidden and "No books in this series yet" shows under the list heading.
+3. **D3: Editions, empty with the filter on All.** **Done:** "No editions listed for this book"; a narrower filter keeps the old copy.
+4. **D4: Deleted review.** **Done:** the §6.26 tombstone, "This review was removed" with Go back, on a 404. Other failures keep RemoteStatus.
+5. **D5: Finish / DNF when the read is not on this phone, or there is no user.**
+   - **Done (screens):** no user ends the skeleton. A read that is not on the phone shows "This book isn’t in your reading" / "Start it from the book’s page, then come back here." with Go back.
+   - **Done (repository):** `finishRead` and `dnfRead` throw `ReadNotFoundError` when the `UPDATE` touches no row, before anything is queued.
+   - *Not changed, and seen while testing:* the `UPDATE` is `WHERE id = ?`, not scoped to the user, so a second account on the same phone could finish another account's read by id. This was already the case and is outside LA-04: **FOLLOW-UP F19**.
+6. **D6: Fresh install, offline, empty Reading tab (owner: add a caption).** **Done:** if the background sync failed and there are no reads, "Your library hasn’t synced yet. Pull down to try again." under "Nothing on the go".
+7. **D7: Copy drift (owner: PRD wins).** **Done:** "Nothing saved yet" (§6.19).
+8. **D8: Profile Wall threshold (owner: keep showing from 1 book).** No change. This is a deliberate departure from §6.37a's "hide under 4".
+9. **D9: Mute state on Book detail.** No API change was needed: `api.getMutes()` already lists muted works. **Done:** Book detail loads it per book and user, and a failure leaves "Mute" as before.
+10. **D10: Another reader's profile after you block them.** **Done:** "You blocked @name" / "They can’t see your profile or content, and you won’t see theirs." with Unblock. A failed unblock shows the house Alert "Not unblocked".
+11. **D11: Third-person empty copy (owner: proposed copy).** **Done:**
+    - Wall: "No finished books to show yet".
+    - Stats: "No stats to show yet" / "Stats appear once they have finished three books", with no button.
+12. **D12: Follow request accept / decline failure.** **Done:** Alert "Couldn’t accept" or "Couldn’t decline" / "Try again.", then the list reloads.
 
-## FOLLOW-UP (real gaps, not fixed here)
+## Follow-ups (done 13 Dec 2026)
 
-None of these needs a product decision. Each was left out to keep this change to one concern per screen.
-
-- **F1:** `ImportProgressBanner`: show the polling error as a caption; stop polling on a 404 (`importPolling.ts`).
-- **F2:** Discover: show cached recents beside the search outage (§6.22).
-- **F3:** Load-more failures are silent or Alert-only: Shelves Saved, author bibliography, comments, followers, following.
-- **F4:** Profile stats strip shows "0 pages tracked" when stats failed; should be "—".
-- **F5:** Book detail: draw the cover and title from the navigation payload while loading (§6.24); needs route params.
-- **F6:** Review composer (`review/compose/[id]`), the largest one left:
-  - lock the form while prefilling
-  - show a prefill failure inline with Retry, and block Post until it succeeds, so an offline edit cannot replace a published review with a blank start
-  - move the post failure inline (§6.27)
-- **F7:** Log search has no request sequencing; reuse `latestOnly` from `searchState.ts`.
-- **F8:** Scanner: after camera permission is permanently denied, offer Settings.
+- **F1:** Import banner.
+  - The polling error shows by kind: "This import is no longer available.", or "Couldn’t refresh the import status." followed by "Check your connection." or "Trying again.".
+  - A 404 stops polling, through the new `stopOn` in `importPolling.ts`.
+- **F2:** Discover: up to five recent searches as chips beside every search outage, plus Try again.
+- **F3:** A failed load-more is a caption beside the button, not silent and not an Alert: Shelves Saved, author bibliography, comments (with its own Try again), followers, following.
+- **F4:** Profile pages figure: "—" until stats load.
+- **F5:** Book detail draws the cover, title and author it was opened with while it loads.
+  - `workHref(id, work)` in `src/lib/workPreview.ts` adds them as route params; `RemoteStatus` takes an optional `preview`.
+  - Callers that already hold the data use it: Discover, Profile, Reading, Shelves, author, series, shelf detail, another reader's profile, the Wall.
+  - Other callers (FeedCard, DiaryView, stats, scanner, log, review) still pass the bare id and get the skeleton as before.
+- **F6:** Review composer.
+  - The body is not editable while the prefill runs.
+  - If the book or the published review fails to load, an inline message offers Try again and Post stays off (the button and the handler both check). An offline edit can no longer replace a published review with a blank start.
+  - A failed post is a caption on screen ("Couldn’t post your review. Your draft is kept." plus the reason by kind), not an Alert with the raw message.
+- **F7:** Log search shows only the latest query's answer (`latestOnly`).
+- **F8:** Scanner: once the camera is denied for good (`canAskAgain` false), the button opens Settings.
 - **F9:**
-  - Shelf detail first load, Edit shelf and Reorder: Alert-then-back with a raw `err.message`; should be RemoteStatus noun "shelf".
-  - `u/[username]/shelves/[slug]`: a raw message, and no retry.
-- **F10:** Another reader's profile (`user/[id]`): use RemoteStatus so offline and 5xx are not "Reader not found".
-- **F11:** Notifications:
-  - an inline retry footer for load more
-  - the focus refresh reads a stale `loading` and never runs (inferred)
-- **F12:** Share card: a Try again control, and the device-share error visible.
-- **F13:** Sync issues: a loading state before claiming "Everything is synced", and catches on load, retry and discard.
-- **F14:** Auth:
-  - clear the old notice on resend failure
-  - a busy guard on verify-email's "Send a new link"
-- **F15:** Search inside the favourites sheet and the unmatched rows: an error state and a "no results" line.
-- **F16:** Your reports: a failed notices load looks like "no decisions".
-- **F17:** Content settings and Delete account: a success followed by a failing refresh or sign-out reads as failure (inferred, not checked).
-- **F18:** `settings/account` for a guest reached by link: show "Not signed in" instead of a blank screen.
+  - Shelf detail (first load), Edit shelf and Reorder show RemoteStatus noun "shelf" with Try again, instead of Alert-then-back.
+  - The `/u/name/shelves/slug` link uses the house copy instead of the raw message, and offers Try again unless the shelf is gone.
+- **F10:** Another reader's profile: a failure that is not a 404 shows "Couldn’t load this profile" with Try again; a 404 shows "This account no longer exists".
+- **F11:** Notifications.
+  - Load more has a "Could not load more." footer with Try again.
+  - The focus refresh now runs; it used to read a `loading` that was captured as true at mount.
+  - A guest gets a Sign in button.
+- **F12:** Share card: Try again when the card fails, and the "sharing not available" message shows even with a card on screen.
+- **F13:** Sync issues: a skeleton until the queue is read, an error state if reading it fails, and Alerts when retry or discard fail.
+- **F14:** Auth.
+  - Resend clears the old notice first, and an offline or 5xx failure says so instead of "please wait".
+  - Verify-email's "Send a new link" ignores a second tap while sending.
+- **F15:** Favourites sheet and unmatched rows: "Couldn’t search right now" with Try again, and a no-matches line. The favourites sheet is sequenced, and an unmatched row drops answers to a query it no longer shows.
+- **F16:** Your reports: a failed decisions load shows "Couldn’t load decisions about your content" with Try again.
+- **F17:**
+  - Content settings: a save that succeeded stays saved even if the refresh after it fails.
+  - Delete account: once the delete call succeeds, nothing after it can show "Nothing was deleted". `signOut` already caught its own steps (`sessionFlow.ts`), so this second case was never reachable; the split guards against it anyway.
+- **F18:** Account settings for a guest: "Not signed in" / "Sign in to manage your account".
+
+### Still open
+
+- **F19:** `OfflineRepository.finishRead` and `dnfRead` (and other `UPDATE reads … WHERE id = ?` writes) are not scoped to `user_id`. Found while testing D5; it was not changed here.
 
 ## Not verified
 
-- No phone or emulator run: every state above was read in code, and the fixes are checked by source-wiring tests and typecheck only.
+- No phone or emulator run: every state above was read in code, and the fixes are checked by source-wiring tests, two repository tests on a real SQLite driver, two polling tests and typecheck only. In particular the F5 preview header, the F6 composer lock and the F8 Settings link have not been seen on a device.
 - Items marked *inferred* were reasoned from code, not reproduced. The data-loss paths (favourites, Profile edit) and the stuck skeleton in Current read were re-read by hand before fixing.
 - Both themes and 200% type were not looked at (LA-10).

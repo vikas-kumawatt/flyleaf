@@ -11,7 +11,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useOfflineSync } from '@/offline/sync';
 import { describeSyncIssue, type SyncIssue } from '@/offline/syncIssues';
-import { Button, EmptyState, Screen, Txt, sheet } from '@/ui/components';
+import { Button, EmptyState, Screen, SkeletonList, Txt, sheet } from '@/ui/components';
 import { space, useTheme } from '@/ui/tokens';
 
 export default function SyncIssuesScreen() {
@@ -20,16 +20,25 @@ export default function SyncIssuesScreen() {
   const insets = useSafeAreaInsets();
   const { repository, syncNow, refreshCounts } = useOfflineSync();
   const [issues, setIssues] = useState<(SyncIssue & { title: string | null })[]>([]);
+  // "Everything is synced" only once the queue has been read, and not when
+  // reading it failed (LA-04 F13).
+  const [status, setStatus] = useState<'loading' | 'ready' | 'failed'>('loading');
 
   const load = useCallback(async () => {
     if (!repository) {
       setIssues([]);
+      setStatus('ready');
       return;
     }
-    const rows = await repository.getQueue().getDeadLetters();
-    const reads = await repository.getLocalReads();
-    const titles = new Map(reads.map((r) => [r.id, r.title]));
-    setIssues(rows.map((m) => ({ ...describeSyncIssue(m), title: titles.get(m.entity_id) ?? null })));
+    try {
+      const rows = await repository.getQueue().getDeadLetters();
+      const reads = await repository.getLocalReads();
+      const titles = new Map(reads.map((r) => [r.id, r.title]));
+      setIssues(rows.map((m) => ({ ...describeSyncIssue(m), title: titles.get(m.entity_id) ?? null })));
+      setStatus('ready');
+    } catch {
+      setStatus('failed');
+    }
   }, [repository]);
 
   useEffect(() => {
@@ -38,8 +47,12 @@ export default function SyncIssuesScreen() {
 
   const retry = async (id: string) => {
     if (!repository) return;
-    await repository.getQueue().retryDeadLetter(id);
-    await syncNow();
+    try {
+      await repository.getQueue().retryDeadLetter(id);
+      await syncNow();
+    } catch {
+      Alert.alert('Couldn’t try again', 'The update is still here. Try again in a moment.');
+    }
     await load();
   };
 
@@ -51,8 +64,12 @@ export default function SyncIssuesScreen() {
         style: 'destructive',
         onPress: async () => {
           if (!repository) return;
-          await repository.getQueue().dismissDeadLetter(issue.id);
-          await refreshCounts();
+          try {
+            await repository.getQueue().dismissDeadLetter(issue.id);
+            await refreshCounts();
+          } catch {
+            Alert.alert('Couldn’t discard', 'The update is still here. Try again in a moment.');
+          }
           await load();
         },
       },
@@ -85,7 +102,15 @@ export default function SyncIssuesScreen() {
       </View>
 
       <ScrollView contentContainerStyle={{ paddingHorizontal: space[4], paddingBottom: space[12] }}>
-        {issues.length === 0 ? (
+        {status === 'loading' ? (
+          <SkeletonList rows={3} lead="none" style={{ paddingHorizontal: 0 }} />
+        ) : status === 'failed' ? (
+          <EmptyState
+            title="Couldn’t read sync issues"
+            subtitle="Something went wrong on this phone. Try again."
+            action={<Button label="Try again" variant="secondary" onPress={() => void load()} />}
+          />
+        ) : issues.length === 0 ? (
           <EmptyState title="Everything is synced" subtitle="Updates you make offline are sent when you are back online." />
         ) : (
           issues.map((issue, index) => (

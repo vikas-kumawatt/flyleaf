@@ -26,12 +26,15 @@ export default function YourReportsScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [reportsFailed, setReportsFailed] = useState<ReturnType<typeof stateForError> | null>(null);
+  // A failed load of decisions is not "no decisions" (LA-04 F16).
+  const [noticesFailed, setNoticesFailed] = useState<ReturnType<typeof stateForError> | null>(null);
 
   const load = useCallback(async () => {
     const [r, n] = await Promise.allSettled([api.getMyReports(), api.getModerationNotices()]);
     if (r.status === 'fulfilled') setReports(r.value.reports);
     setReportsFailed(r.status === 'rejected' ? stateForError(r.reason) : null);
     if (n.status === 'fulfilled') setNotices(n.value.notices);
+    setNoticesFailed(n.status === 'rejected' ? stateForError(n.reason) : null);
     setLoaded(true);
   }, []);
 
@@ -58,6 +61,14 @@ export default function YourReportsScreen() {
         contentContainerStyle={{ padding: space[4], paddingBottom: insets.bottom + space[8], gap: space[3] }}
         refreshControl={<RefreshControl refreshing={refreshing} tintColor={c.accent} onRefresh={async () => { setRefreshing(true); await load(); setRefreshing(false); }} />}
       >
+        {noticesFailed && notices.length === 0 ? (
+          <View style={[sheet.row, { gap: space[3] }]}>
+            <Txt variant="caption" color="ink2" style={{ flex: 1 }}>
+              Couldn’t load decisions about your content. {loadErrorSubtitle(noticesFailed)}
+            </Txt>
+            <Button label="Try again" variant="secondary" size="sm" onPress={() => void load()} />
+          </View>
+        ) : null}
         {notices.length > 0 && (
           <View style={{ gap: space[2] }}>
             <Txt variant="micro" color="muted">Decisions about your content</Txt>

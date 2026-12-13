@@ -40,6 +40,7 @@ import { budgetTracker } from '@/lib/budgetTracker';
 import { useDatabase } from '@/offline/db';
 import { OfflineRepository } from '@/offline/repository';
 import { loadErrorSubtitle, stateForError, useRemote } from '@/lib/useRemote';
+import { previewFromParams } from '@/lib/workPreview';
 import { encodeShareOptions, type ShareOption } from '@/lib/shareCard';
 import { RemoteStatus } from '@/ui/RemoteStatus';
 import {
@@ -112,7 +113,7 @@ function Section({
 }
 
 export default function WorkScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, ...previewParams } = useLocalSearchParams<{ id: string; title?: string; cover?: string; author?: string }>();
   const { user } = useSession();
   const [reportTarget, setReportTarget] = useState<ReportTarget | null>(null);
   const { promptAuth } = useActionGate();
@@ -134,6 +135,22 @@ export default function WorkScreen() {
   const [descExpanded, setDescExpanded] = useState(false);
   const [activeTab, setActiveTab] = useState<'reviews' | 'editions' | 'history'>('reviews');
   const [shelfSheetVisible, setShelfSheetVisible] = useState(false);
+
+  // Whether this book is already muted: the mutes list is the only place the
+  // API says so (LA-04 D9). A failure leaves "Mute"; muting again is harmless.
+  useEffect(() => {
+    if (!user || !id) return;
+    let active = true;
+    api
+      .getMutes()
+      .then((res) => {
+        if (active) setIsMuted(res.works.some((w) => w.id === id));
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [user?.id, id]);
 
   const handleMuteBook = async () => {
     if (!work) return;
@@ -254,7 +271,14 @@ export default function WorkScreen() {
   }, [ackKey, work?.content_warning]);
 
   if (remote.state !== 'ready' || !work) {
-    return <RemoteStatus remote={remote} noun="book" onRetry={() => void remote.reload()} />;
+    return (
+      <RemoteStatus
+        remote={remote}
+        noun="book"
+        onRetry={() => void remote.reload()}
+        preview={remote.state === 'loading' ? previewFromParams(previewParams) : null}
+      />
+    );
   }
 
   if (work.content_warning && acknowledged !== true) {

@@ -175,6 +175,9 @@ export default function StatsScreen() {
             subtitle={loadErrorSubtitle(failed)}
             action={<Button label="Try again" variant="secondary" onPress={() => void loadStats()} />}
           />
+        ) : statsEmpty(stats) && isOtherUser ? (
+          // Another reader's: not "your stats", and nothing for them to explore (LA-04 D11).
+          <EmptyState title="No stats to show yet" subtitle="Stats appear once they have finished three books" />
         ) : statsEmpty(stats) ? (
           <EmptyState
             title="Finish a few books and your stats will appear"

@@ -32,6 +32,7 @@ import {
   sheet,
 } from '@/ui/components';
 import { space, useTheme } from '@/ui/tokens';
+import { workHref } from '@/lib/workPreview';
 
 const STATUS_LABEL: Record<string, string> = {
   want: 'Want to read',
@@ -49,6 +50,8 @@ export default function AuthorScreen() {
   const [bioExpanded, setBioExpanded] = useState(false);
   const [more, setMore] = useState<Work[]>([]);
   const [loadingMore, setLoadingMore] = useState(false);
+  // A failed next page says so above the button (LA-04 F3).
+  const [moreFailed, setMoreFailed] = useState(false);
   const remote = useRemote(id ? () => api.author(id) : null, [id]);
 
   if (remote.state !== 'ready') {
@@ -59,11 +62,13 @@ export default function AuthorScreen() {
 
   const loadMore = async () => {
     setLoadingMore(true);
+    setMoreFailed(false);
     try {
       const page = await api.author(author.id, { offset: works.length });
       setMore((prev) => [...prev, ...page.works]);
     } catch {
       // The button stays; the next tap tries again.
+      setMoreFailed(true);
     } finally {
       setLoadingMore(false);
     }
@@ -168,7 +173,7 @@ export default function AuthorScreen() {
                 key={work.id}
                 onPress={() => {
                   void Haptics.selectionAsync();
-                  router.push(`/work/${work.id}`);
+                  router.push(workHref(work.id, work) as any);
                 }}
                 accessibilityRole="button"
                 style={({ pressed }) => [
@@ -205,6 +210,11 @@ export default function AuthorScreen() {
               </Pressable>
             ))}
           </View>
+          {moreFailed && works.length < author.works_count ? (
+            <Txt variant="caption" color="ink2" style={{ marginTop: space[2] }}>
+              Could not load more. Try again.
+            </Txt>
+          ) : null}
           {works.length < author.works_count ? (
             <Button
               label={`Show more (${author.works_count - works.length})`}

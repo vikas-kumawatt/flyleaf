@@ -24,7 +24,7 @@ import {
   SIGN_OUT_EVERYWHERE_WARNING,
   usernameChangeError,
 } from '@/lib/settings';
-import { Button, Field, Screen, Txt, SkeletonSettings } from '@/ui/components';
+import { Button, EmptyState, Field, Screen, Txt, SkeletonSettings } from '@/ui/components';
 import { ScreenHeader } from '@/ui/ScreenHeader';
 import { Group, NavRow, SectionTitle } from '@/ui/SettingsRows';
 import { space, useTheme } from '@/ui/tokens';
@@ -67,7 +67,14 @@ export default function AccountSettingsScreen() {
     void loadSessions();
   }, [loadSessions]);
 
-  if (!user) return null;
+  // A guest saw a blank screen; say why, as Delete account does (LA-04 F18).
+  if (!user) {
+    return (
+      <Screen>
+        <EmptyState title="Not signed in" subtitle="Sign in to manage your account" />
+      </Screen>
+    );
+  }
 
   const local = validateUsername(name);
   const normalised = name.trim().toLowerCase();

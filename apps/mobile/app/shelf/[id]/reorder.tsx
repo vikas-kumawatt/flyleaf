@@ -29,6 +29,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { api, type Shelf, type ShelfItem } from '@/lib/api';
+import { stateForError } from '@/lib/useRemote';
+import { RemoteStatus } from '@/ui/RemoteStatus';
 import { moveItemInArray, repositionItem, formatShelfRank, fetchAllShelfItems } from '@/lib/shelfValidation';
 import { track } from '@/lib/events';
 import { Button, Cover, EmptyState, Screen, Txt, SkeletonList, Skeleton } from '@/ui/components';
@@ -197,6 +199,8 @@ export default function ReorderShelfScreen() {
   const [items, setItems] = useState<ShelfItem[]>([]);
   const [initialOrder, setInitialOrder] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
+  // A failed load is an inline state with Try again, not an Alert that sends the reader back (LA-04 F9).
+  const [failed, setFailed] = useState<ReturnType<typeof stateForError> | null>(null);
   const [saving, setSaving] = useState(false);
 
   // Accessible "Move to Position" modal state (PRD §6.36, §46.2)
@@ -206,7 +210,12 @@ export default function ReorderShelfScreen() {
   const [modalError, setModalError] = useState<string | null>(null);
 
   const loadShelfData = useCallback(async () => {
-    if (!id) return;
+    if (!id) {
+      setFailed('missing');
+      setLoading(false);
+      return;
+    }
+    setFailed(null);
     try {
       setLoading(true);
       // Every item: the order sent back must list the whole shelf (audit 11).
@@ -217,9 +226,8 @@ export default function ReorderShelfScreen() {
       setShelf(shelfRes.shelf);
       setItems(allItems);
       setInitialOrder(allItems.map((it) => it.work_id));
-    } catch (err: any) {
-      Alert.alert('Error', err?.message || 'Failed to load shelf items for reordering.');
-      router.back();
+    } catch (err) {
+      setFailed(stateForError(err));
     } finally {
       setLoading(false);
     }
@@ -334,6 +342,10 @@ export default function ReorderShelfScreen() {
       router.back();
     }
   };
+
+  if (failed && !loading) {
+    return <RemoteStatus remote={{ state: failed }} noun="shelf" onRetry={() => void loadShelfData()} />;
+  }
 
   if (loading) {
     return (

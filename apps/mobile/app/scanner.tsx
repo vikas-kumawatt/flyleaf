@@ -20,6 +20,7 @@ import {
   ScrollView,
   StyleSheet,
   ActivityIndicator,
+  Linking,
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { CameraView, useCameraPermissions } from 'expo-camera';
@@ -201,11 +202,21 @@ export default function ScannerScreen() {
           </View>
 
           <View style={{ gap: space[3] }}>
-            <Button
-              label="Enable camera access"
-              variant="primary"
-              onPress={requestPermission}
-            />
+            {/* Denied for good: the system prompt will not show again, so the
+                button opens Settings instead of doing nothing (LA-04 F8). */}
+            {permission && !permission.canAskAgain ? (
+              <Button
+                label="Open Settings to allow the camera"
+                variant="primary"
+                onPress={() => void Linking.openSettings()}
+              />
+            ) : (
+              <Button
+                label="Enable camera access"
+                variant="primary"
+                onPress={requestPermission}
+              />
+            )}
             <Button
               label="Enter ISBN manually instead"
               variant="secondary"

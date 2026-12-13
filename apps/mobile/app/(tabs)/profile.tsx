@@ -51,6 +51,7 @@ import { GoalSheet } from '@/ui/GoalSheet';
 import { StatStrip } from '@/ui/StatCard';
 import { deviceTimeZone, goalRingModel, streakCopy } from '@/lib/statsView';
 import { loadErrorSubtitle, stateForError } from '@/lib/useRemote';
+import { workHref } from '@/lib/workPreview';
 
 export default function ProfileScreen() {
   const c = useTheme();
@@ -432,7 +433,7 @@ export default function ProfileScreen() {
                             key={fav.id}
                             onPress={() => {
                               void Haptics.selectionAsync();
-                              router.push(`/work/${fav.id}` as any);
+                              router.push(workHref(fav.id, fav) as any);
                             }}
                             style={styles.favItem}
                             accessibilityRole="button"
@@ -490,7 +491,8 @@ export default function ProfileScreen() {
                     }}
                     figures={[
                       { value: String(stats?.books_count ?? finishedReads.length), label: (stats?.books_count ?? finishedReads.length) === 1 ? 'book read' : 'books read' },
-                      { value: (stats?.pages_count ?? 0).toLocaleString(), label: 'pages tracked' },
+                      // No stats (still loading, or failed): a dash, not a false 0 (LA-04 F4).
+                      { value: stats ? stats.pages_count.toLocaleString() : '—', label: 'pages tracked' },
                       {
                         value: stats?.avg_rating ? stats.avg_rating.toFixed(1) : '—',
                         label: 'avg rating',
@@ -530,7 +532,7 @@ export default function ProfileScreen() {
                     return (
                       <Pressable
                         key={r.id}
-                        onPress={() => router.push(`/work/${r.work_id}` as any)}
+                        onPress={() => router.push(workHref(r.work_id, r) as any)}
                         accessibilityRole="button"
                         style={({ pressed }) => [
                           sheet.rowTop,
@@ -585,7 +587,7 @@ export default function ProfileScreen() {
                       key={r.id}
                       onPress={() => {
                         void Haptics.selectionAsync();
-                        router.push(`/work/${r.work_id}` as any);
+                        router.push(workHref(r.work_id, r) as any);
                       }}
                       style={styles.wallPreviewItem}
                       accessibilityRole="button"

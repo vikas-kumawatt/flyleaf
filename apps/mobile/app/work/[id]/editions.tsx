@@ -308,10 +308,15 @@ export default function EditionPickerScreen() {
         })}
 
         {filteredEditions.length === 0 && (
-          <EmptyState
-            title="No editions found in this format"
-            subtitle="Choose All to see every hardcover, paperback and digital edition."
-          />
+          // With the filter already on All, "Choose All" would be no help (LA-04 D3).
+          formatFilter === 'all' ? (
+            <EmptyState title="No editions listed for this book" />
+          ) : (
+            <EmptyState
+              title="No editions found in this format"
+              subtitle="Choose All to see every hardcover, paperback and digital edition."
+            />
+          )
         )}
       </ScrollView>
 

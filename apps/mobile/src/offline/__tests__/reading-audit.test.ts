@@ -13,7 +13,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { FlyleafApiError } from '@flyleaf/api-client';
 import { migrateOfflineDb } from '../migrations';
 import type { MutationHandler } from '../queue';
-import { OfflineRepository } from '../repository';
+import { OfflineRepository, ReadNotFoundError } from '../repository';
 import type { Read } from '@/lib/api';
 import { NodeSqliteDriver } from './sqlite-driver';
 
@@ -141,5 +141,38 @@ describe('offline reading writes (audit 08)', () => {
       rating: null, hearted: false, visibility: 'public',
     } as Read]);
     assert.deepEqual(await repo.getLocalReads(), []);
+  });
+});
+
+// LA-04 D5: Finish and DNF on a read this phone does not have used to queue a
+// write for nothing and report success.
+describe('finishing or stopping a read this phone does not have (LA-04)', () => {
+  let db: NodeSqliteDriver;
+
+  beforeEach(async () => {
+    db = new NodeSqliteDriver(new DatabaseSync(':memory:'));
+    await migrateOfflineDb(db);
+  });
+  afterEach(async () => { await db.close(); });
+
+  test('finish throws ReadNotFoundError and queues nothing', async () => {
+    const repo = new OfflineRepository(db, USER, offline());
+    await assert.rejects(repo.finishRead('no-such-read', { rating: 4 }), ReadNotFoundError);
+    assert.equal(await repo.getUnsyncedCount(), 0);
+  });
+
+  test('DNF throws ReadNotFoundError and queues nothing', async () => {
+    const repo = new OfflineRepository(db, USER, offline());
+    await assert.rejects(repo.dnfRead('no-such-read', { abandonedPage: 12 }), ReadNotFoundError);
+    assert.equal(await repo.getUnsyncedCount(), 0);
+  });
+
+  test('a read that exists still finishes', async () => {
+    const repo = new OfflineRepository(db, USER, offline());
+    await repo.saveReadStatus('work-1', 'reading');
+    const [row] = await db.getAll<{ id: string }>(`SELECT id FROM reads`);
+    await repo.finishRead(row!.id, {});
+    const [after] = await db.getAll<{ status: string }>(`SELECT status FROM reads`);
+    assert.equal(after!.status, 'finished');
   });
 });

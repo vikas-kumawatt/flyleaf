@@ -48,6 +48,7 @@ import {
   Skeleton,
 } from '@/ui/components';
 import { cover, familyFor, radius, space, useTheme } from '@/ui/tokens';
+import { workHref } from '@/lib/workPreview';
 
 /** Saved shelves per page (the API allows up to 100). */
 const SAVED_PAGE = 50;
@@ -285,6 +286,8 @@ export default function ShelvesScreen() {
   // Saved shelves are paged by the API (audit 11).
   const [savedTotal, setSavedTotal] = useState(0);
   const [savedLoadingMore, setSavedLoadingMore] = useState(false);
+  // A failed next page says so above the button (LA-04 F3).
+  const [savedMoreFailed, setSavedMoreFailed] = useState(false);
   const [savedLoading, setSavedLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [sortBy, setSortBy] = useState<ShelfSortOption>('updated');
@@ -338,6 +341,7 @@ export default function ShelvesScreen() {
     if (!user || savedLoadingMore) return;
     try {
       setSavedLoadingMore(true);
+      setSavedMoreFailed(false);
       const res = await api.getSavedShelves({ limit: SAVED_PAGE, offset: savedShelves.length });
       setSavedShelves((prev) => {
         const seen = new Set(prev.map((x) => x.id));
@@ -346,6 +350,7 @@ export default function ShelvesScreen() {
       setSavedTotal(res.total ?? 0);
     } catch {
       // Keep what is shown; the button stays for a retry.
+      setSavedMoreFailed(true);
     } finally {
       setSavedLoadingMore(false);
     }
@@ -605,7 +610,7 @@ export default function ShelvesScreen() {
                         ]}
                       >
                         <Pressable
-                          onPress={() => router.push(`/work/${b.id}`)}
+                          onPress={() => router.push(workHref(b.id, b) as any)}
                           accessibilityRole="button"
                           accessibilityLabel={`Open ${b.title}`}
                           style={[sheet.rowTop, { flex: 1 }]}
@@ -825,6 +830,7 @@ export default function ShelvesScreen() {
                   })),
                 )}
 
+                {savedMoreFailed && savedShelves.length < savedTotal ? <Txt style={{ textAlign: 'center' }} variant="caption" color="ink2">Could not load more. Try again.</Txt> : null}
                 {savedShelves.length < savedTotal && (
                   <Button
                     label={savedLoadingMore ? 'Loading…' : 'Show more saved shelves'}

@@ -29,6 +29,7 @@ import { useSession } from '@/lib/session';
 import type { LocalRead } from '@/offline/schema';
 import { budgetTracker } from '@/lib/budgetTracker';
 import { buildReviewPayload, canReview } from '@/lib/reviewPayload';
+import { loadErrorSubtitle, stateForError } from '@/lib/useRemote';
 import { Button, Cover, Heart, Screen, SegmentedControl, Stars, Txt, sheet, Toggle } from '@/ui/components';
 import { radius, space, type, useTheme } from '@/ui/tokens';
 
@@ -58,6 +59,13 @@ export default function ReviewComposerScreen() {
   const [readId, setReadId] = useState<string | null>(null);
   const [readStatus, setReadStatus] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
+  // The book or the published review could not be loaded: without them this
+  // screen cannot tell a new review from an edit, so posting would replace a
+  // published review with whatever is in the box. Post waits (LA-04 F6).
+  const [prefillFailed, setPrefillFailed] = useState<ReturnType<typeof stateForError> | null>(null);
+  const [prefillAttempt, setPrefillAttempt] = useState(0);
+  // A failed post says so on the screen, beside Post (PRD §6.27 "inline retry").
+  const [postError, setPostError] = useState<string | null>(null);
   // Rating and heart are sent only when touched here, so a screen that could
   // not load them never overwrites the read's values with blanks.
   const [ratingTouched, setRatingTouched] = useState(false);
@@ -87,6 +95,13 @@ export default function ReviewComposerScreen() {
   useEffect(() => {
     let mounted = true;
     async function loadData() {
+      setPrefillFailed(null);
+      // Remember the first failure; the rest of the prefill still runs.
+      let failure: ReturnType<typeof stateForError> | null = null;
+      const failed = (err: unknown) => {
+        failure ??= stateForError(err);
+        return null;
+      };
       try {
         let found: LocalRead | undefined;
         if (db && id && user) {
@@ -106,7 +121,7 @@ export default function ReviewComposerScreen() {
         // may be a read id, so ask for the read's work, not for `id`.
         let existingReviewId: string | null = null;
         if (id) {
-          const w = await api.work(found?.work_id ?? id).catch(() => null);
+          const w = await api.work(found?.work_id ?? id).catch(failed);
           if (w && mounted) {
             setWork(w);
             if (!found && w.your_read) {
@@ -122,7 +137,7 @@ export default function ReviewComposerScreen() {
         // Editing: start from the published review, so its visibility and
         // spoiler settings are kept rather than reset to the defaults.
         if (existingReviewId) {
-          const existing = await api.client.getReview(existingReviewId).catch(() => null);
+          const existing = await api.client.getReview(existingReviewId).catch(failed);
           if (existing && mounted) {
             setEditing(true);
             setBody(existing.body);
@@ -161,14 +176,17 @@ export default function ReviewComposerScreen() {
           // Ignore secure store errors
         }
       } finally {
-        if (mounted) setLoading(false);
+        if (mounted) {
+          setPrefillFailed(failure);
+          setLoading(false);
+        }
       }
     }
     loadData();
     return () => {
       mounted = false;
     };
-  }, [id, db, draftKey]);
+  }, [id, db, draftKey, prefillAttempt]);
 
   // 2. Autosave draft every 3 seconds (PRD §6.27, §10.6)
   useEffect(() => {
@@ -219,7 +237,10 @@ export default function ReviewComposerScreen() {
       return;
     }
 
+    if (loading || prefillFailed) return;
+
     setSubmitting(true);
+    setPostError(null);
     try {
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
 
@@ -251,8 +272,8 @@ export default function ReviewComposerScreen() {
       // ST-10: the first review is a moment, once it has synced.
       requestMilestoneCheck();
       router.back();
-    } catch (err: any) {
-      Alert.alert('Error', err?.message || 'Could not post review. Your draft has been preserved.');
+    } catch (err) {
+      setPostError(`Couldn’t post your review. Your draft is kept. ${loadErrorSubtitle(stateForError(err))}`);
     } finally {
       setSubmitting(false);
     }
@@ -333,7 +354,7 @@ export default function ReviewComposerScreen() {
             size="sm"
             onPress={handlePost}
             loading={submitting}
-            disabled={submitting || body.trim().length === 0 || isOver}
+            disabled={submitting || loading || prefillFailed !== null || body.trim().length === 0 || isOver}
           />
         </View>
 
@@ -376,7 +397,30 @@ export default function ReviewComposerScreen() {
             </View>
           </View>
 
-          {!loading && (!readId || !canReview(readStatus)) && (
+          {prefillFailed ? (
+            <View style={{ gap: space[2], alignItems: 'flex-start' }}>
+              <Txt variant="caption" color="critical">
+                Couldn’t load this book and your review, so posting is paused. Your draft is kept. {loadErrorSubtitle(prefillFailed)}
+              </Txt>
+              <Button
+                label="Try again"
+                variant="secondary"
+                size="sm"
+                onPress={() => {
+                  setLoading(true);
+                  setPrefillAttempt((n) => n + 1);
+                }}
+              />
+            </View>
+          ) : null}
+
+          {postError ? (
+            <Txt variant="caption" color="critical">
+              {postError}
+            </Txt>
+          ) : null}
+
+          {!loading && !prefillFailed && (!readId || !canReview(readStatus)) && (
             <Txt variant="caption" color="critical">
               Log this book as reading or read before posting: reviews belong to a reading. Your draft is kept.
             </Txt>
@@ -425,6 +469,8 @@ export default function ReviewComposerScreen() {
             <TextInput
               value={body}
               onChangeText={setBody}
+              // Locked until the prefill lands, or it would overwrite what was typed.
+              editable={!loading}
               placeholder="What stayed with you?"
               placeholderTextColor={c.muted}
               multiline

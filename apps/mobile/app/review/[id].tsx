@@ -28,7 +28,7 @@ import { RemoteStatus } from '@/ui/RemoteStatus';
 import { ReportSheet, type ReportTarget } from '@/ui/ReportSheet';
 import { useActionGate } from '@/ui/ActionGate';
 import { useOfflineSync } from '@/offline/sync';
-import { Cover, Screen, Stars, Txt, sheet, Skeleton } from '@/ui/components';
+import { Button, Cover, EmptyState, Screen, Stars, Txt, sheet, Skeleton } from '@/ui/components';
 import { radius, space, useTheme } from '@/ui/tokens';
 
 export default function ReviewDetailScreen() {
@@ -141,6 +141,18 @@ export default function ReviewDetailScreen() {
       },
     ]);
   };
+
+  // A deleted review is a tombstone, in the PRD's words (§6.26, LA-04 D4).
+  if (!loading && !review && failed === 'missing') {
+    return (
+      <Screen>
+        <EmptyState
+          title="This review was removed"
+          action={<Button label="Go back" variant="secondary" onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))} />}
+        />
+      </Screen>
+    );
+  }
 
   if (!loading && !review && failed) {
     return (

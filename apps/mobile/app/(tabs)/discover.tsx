@@ -34,6 +34,7 @@ import { AddToShelfSheet, type AddToShelfWork } from '@/ui/AddToShelfSheet';
 import { budgetTracker } from '@/lib/budgetTracker';
 import { Button, Chip, Cover, EmptyState, Screen, SegmentedControl, Txt, sheet, SkeletonList } from '@/ui/components';
 import { cover, fontFamilies, space, radius, useTheme } from '@/ui/tokens';
+import { workHref } from '@/lib/workPreview';
 
 
 /** A book in the empty-search "Popular on Flyleaf" row: real catalog works only. */
@@ -231,6 +232,30 @@ export default function DiscoverScreen() {
       };
     }
   }, [q, activeTab, searchRetry]);
+
+  // A search outage keeps recent searches in reach (PRD §6.22 "cached recents + clear message", LA-04 F2).
+  const searchFailedAction = (
+    <View style={{ alignItems: 'center', gap: space[3] }}>
+      <Button label="Try again" variant="secondary" onPress={() => setSearchRetry((n) => n + 1)} />
+      {recents.filter((r) => r !== q.trim()).length > 0 ? (
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: space[2] }}>
+          {recents
+            .filter((r) => r !== q.trim())
+            .slice(0, 5)
+            .map((item) => (
+              <Chip
+                key={item}
+                label={item}
+                icon="time-outline"
+                selected={false}
+                onPress={() => handleSelectRecent(item)}
+                accessibilityLabel={`Search for ${item}`}
+              />
+            ))}
+        </View>
+      ) : null}
+    </View>
+  );
 
   const handleSelectRecent = (recentQuery: string) => {
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
@@ -553,7 +578,7 @@ export default function DiscoverScreen() {
                   {popularBooks.map((book) => (
                     <Pressable
                       key={book.id}
-                      onPress={() => router.push(`/work/${book.id}`)}
+                      onPress={() => router.push(workHref(book.id, book) as any)}
                       accessibilityRole="button"
                       accessibilityLabel={book.author ? `${book.title} by ${book.author}` : book.title}
                       style={({ pressed }) => ({ width: cover[tileCover].width, gap: space[2], opacity: pressed ? 0.7 : 1 })}
@@ -593,7 +618,7 @@ export default function DiscoverScreen() {
               <EmptyState
                 title="Search isn’t working right now"
                 subtitle={loadErrorSubtitle(searchFailed)}
-                action={<Button label="Try again" variant="secondary" onPress={() => setSearchRetry((n) => n + 1)} />}
+                action={searchFailedAction}
               />
             ) : (
               <EmptyState
@@ -654,7 +679,7 @@ export default function DiscoverScreen() {
               <EmptyState
                 title="Search isn’t working right now"
                 subtitle={loadErrorSubtitle(searchFailed)}
-                action={<Button label="Try again" variant="secondary" onPress={() => setSearchRetry((n) => n + 1)} />}
+                action={searchFailedAction}
               />
             ) : (
               <EmptyState
@@ -679,7 +704,7 @@ export default function DiscoverScreen() {
               <EmptyState
                 title="Search isn’t working right now"
                 subtitle={loadErrorSubtitle(searchFailed)}
-                action={<Button label="Try again" variant="secondary" onPress={() => setSearchRetry((n) => n + 1)} />}
+                action={searchFailedAction}
               />
             ) : (
               <EmptyState
@@ -721,7 +746,7 @@ export default function DiscoverScreen() {
                   void Haptics.selectionAsync();
                   rememberQuery();
                   budgetTracker.searchRowOpened(item.id);
-                  router.push(`/work/${item.id}`);
+                  router.push(workHref(item.id, item) as any);
                 }}
                 onLongPress={() => {
                   void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);

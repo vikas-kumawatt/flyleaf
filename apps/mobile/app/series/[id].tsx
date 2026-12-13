@@ -24,6 +24,7 @@ import { RemoteStatus } from '@/ui/RemoteStatus';
 import {
   Card,
   Cover,
+  EmptyState,
   ProgressBar,
   Screen,
   Txt,
@@ -31,6 +32,7 @@ import {
 } from '@/ui/components';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { space, useTheme } from '@/ui/tokens';
+import { workHref } from '@/lib/workPreview';
 
 export default function SeriesScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -93,7 +95,8 @@ export default function SeriesScreen() {
           gap: space[6],
         }}
       >
-        {/* Series Progress (PRD §6.30): a summary, so one card */}
+        {/* Series Progress (PRD §6.30): a summary, so one card. Not "0 of 0 read" for an empty series (LA-04 D2). */}
+        {total > 0 ? (
         <Card style={{ gap: space[3] }}>
           <View style={[sheet.row, { justifyContent: 'space-between', flexWrap: 'wrap', gap: space[2] }]}>
             <Txt variant="micro" color="muted">
@@ -105,11 +108,12 @@ export default function SeriesScreen() {
           </View>
           <ProgressBar percent={percent} />
         </Card>
+        ) : null}
 
         {/* Next In Series */}
         {next ? (
         <Card
-          onPress={() => router.push(`/work/${next.work_id}`)}
+          onPress={() => router.push(workHref(next.work_id, next) as any)}
           style={{ gap: space[3] }}
         >
           <Txt variant="micro" color="muted">
@@ -137,6 +141,7 @@ export default function SeriesScreen() {
         {/* Ordered Series Book List: ruled rows with the position as a numeral */}
         <View style={{ gap: space[2] }}>
           <Txt variant="title">Books in the series</Txt>
+          {total === 0 ? <EmptyState title="No books in this series yet" /> : null}
           <View>
             {series.entries.map((entry, index) => {
               const isFinished = entry.your_status === 'finished';
@@ -148,7 +153,7 @@ export default function SeriesScreen() {
                   key={entry.work_id}
                   onPress={() => {
                     void Haptics.selectionAsync();
-                    router.push(`/work/${entry.work_id}`);
+                    router.push(workHref(entry.work_id, entry) as any);
                   }}
                   accessibilityRole="button"
                   style={({ pressed }) => [

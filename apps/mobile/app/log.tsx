@@ -9,6 +9,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { api, type Work } from '@/lib/api';
 import { budgetTracker } from '@/lib/budgetTracker';
+import { latestOnly } from '@/lib/searchState';
 import { loadErrorSubtitle, stateForError } from '@/lib/useRemote';
 import { Button, Cover, Screen, SkeletonList, Txt, sheet } from '@/ui/components';
 import { radius, space, type, useTheme } from '@/ui/tokens';
@@ -22,6 +23,8 @@ export default function LogScreen() {
   const [loading, setLoading] = useState(false);
   // A failed search is not "no books match" (LA-04).
   const [failed, setFailed] = useState<ReturnType<typeof stateForError> | null>(null);
+  // Only the latest query's answer is shown: a slower, earlier one is dropped (LA-04 F7).
+  const [guard] = useState(latestOnly);
 
   // §4.4 taps to shelve (D-10-2): each result row is an impression; closing
   // the sheet ends them, except the row tapped open.
@@ -38,17 +41,23 @@ export default function LogScreen() {
     setQ(text);
     setFailed(null);
     if (text.trim().length < 2) {
+      guard.invalidate();
       setResults([]);
+      setLoading(false);
       return;
     }
+    const current = guard.begin();
     setLoading(true);
     try {
-      setResults(await api.search(text));
+      const found = await api.search(text);
+      if (current()) setResults(found);
     } catch (err) {
-      setResults([]);
-      setFailed(stateForError(err));
+      if (current()) {
+        setResults([]);
+        setFailed(stateForError(err));
+      }
     } finally {
-      setLoading(false);
+      if (current()) setLoading(false);
     }
   };
 

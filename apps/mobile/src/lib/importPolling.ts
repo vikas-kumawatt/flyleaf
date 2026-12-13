@@ -14,6 +14,8 @@ export interface ImportPollDeps<T extends ImportPollState> {
   onUpdate: (data: T) => void;
   onDone?: (data: T) => void;
   onError?: (err: unknown) => void;
+  /** An error after which asking again is pointless (the import is gone): polling stops (LA-04 F1). */
+  stopOn?: (err: unknown) => boolean;
   intervalMs?: number;
   setInterval?: (fn: () => void, ms: number) => unknown;
   clearInterval?: (handle: unknown) => void;
@@ -44,7 +46,9 @@ export function startImportPolling<T extends ImportPollState>(deps: ImportPollDe
         deps.onDone?.(data);
       }
     } catch (err) {
-      if (!stopped) deps.onError?.(err);
+      if (stopped) return;
+      deps.onError?.(err);
+      if (deps.stopOn?.(err)) stop();
     }
   };
 

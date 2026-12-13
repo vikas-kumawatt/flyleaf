@@ -36,6 +36,7 @@ import {
 } from '@/ui/components';
 import { Ionicons } from '@expo/vector-icons';
 import { radius, space, useTheme } from '@/ui/tokens';
+import { workHref } from '@/lib/workPreview';
 
 export default function WallScreen() {
   const c = useTheme();
@@ -315,10 +316,13 @@ export default function WallScreen() {
           />
         ) : processedReads.length === 0 ? (
           <EmptyState
-            title="No covers to display"
+            // Another reader's empty wall is not addressed to "you" (LA-04 D11).
+            title={reads.length === 0 && isOtherUser ? 'No finished books to show yet' : 'No covers to display'}
             subtitle={
               reads.length === 0
-                ? 'Every book you finish adds its cover here'
+                ? isOtherUser
+                  ? undefined
+                  : 'Every book you finish adds its cover here'
                 : 'No books match these filters'
             }
             action={
@@ -344,7 +348,7 @@ export default function WallScreen() {
                 key={r.id}
                 onPress={() => {
                   void Haptics.selectionAsync();
-                  router.push(`/work/${r.work_id}` as any);
+                  router.push(workHref(r.work_id, r) as any);
                 }}
                 style={[styles.posterWrap, { width: itemWidth }]}
                 accessibilityRole="button"

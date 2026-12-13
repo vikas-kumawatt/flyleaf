@@ -220,13 +220,17 @@ export default function AuthScreen() {
 
   const handleResendVerification = async () => {
     if (cooldown > 0) return;
+    // Never a green and a red notice at once (LA-04 F14).
+    setSuccessNotice(null);
+    setGeneralError(null);
     setBusy(true);
     try {
       await api.resendVerification();
       setCooldown(60);
       setSuccessNotice('Verification email sent.');
     } catch (err: any) {
-      setGeneralError('Could not resend email. Please wait before retrying.');
+      // Offline or a server error says so; "wait" is for being told to wait.
+      setGeneralError(transientAuthError(err) ?? 'Could not resend email. Please wait before retrying.');
     } finally {
       setBusy(false);
     }

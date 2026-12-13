@@ -71,4 +71,44 @@ describe('startImportPolling', () => {
     assert.equal(updates, 0);
     assert.equal(t.active, 0);
   });
+
+  // LA-04 F1: a 404 means the import is gone; asking every few seconds for ever helps nobody.
+  test('stopOn ends polling on the errors it names, after reporting them', async () => {
+    const t = fakeTimers();
+    const errors: unknown[] = [];
+    let fetches = 0;
+    startImportPolling({
+      fetch: async () => { fetches++; throw Object.assign(new Error('gone'), { status: 404 }); },
+      onUpdate: () => {},
+      onDone: () => {},
+      onError: (e) => { errors.push(e); },
+      stopOn: (e) => (e as { status?: number }).status === 404,
+      setInterval: t.setInterval,
+      clearInterval: t.clearInterval,
+    });
+    await new Promise((r) => setImmediate(r));
+    await t.tick();
+    assert.equal(errors.length, 1);
+    assert.equal(fetches, 1);
+    assert.equal(t.active, 0);
+  });
+
+  test('an error stopOn does not name keeps polling', async () => {
+    const t = fakeTimers();
+    let fetches = 0;
+    startImportPolling({
+      fetch: async () => { fetches++; throw new TypeError('Network request failed'); },
+      onUpdate: () => {},
+      onDone: () => {},
+      onError: () => {},
+      stopOn: (e) => (e as { status?: number }).status === 404,
+      setInterval: t.setInterval,
+      clearInterval: t.clearInterval,
+    });
+    await new Promise((r) => setImmediate(r));
+    await t.tick();
+    await t.tick();
+    assert.equal(fetches, 3);
+    assert.equal(t.active, 1);
+  });
 });

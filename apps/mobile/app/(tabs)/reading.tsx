@@ -48,6 +48,7 @@ import {
 } from '@/ui/components';
 import { radius, space, useTheme } from '@/ui/tokens';
 import { Ionicons } from '@expo/vector-icons';
+import { workHref } from '@/lib/workPreview';
 
 export default function ReadingScreen() {
   const c = useTheme();
@@ -60,6 +61,8 @@ export default function ReadingScreen() {
   const [reads, setReads] = useState<LocalRead[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  // The server could not be reached: with nothing on this phone, say the library has not synced (LA-04 D6).
+  const [syncFailed, setSyncFailed] = useState(false);
 
   // Modals & Sheets State
   const [sheetRead, setSheetRead] = useState<LocalRead | null>(null);
@@ -94,8 +97,10 @@ export default function ReadingScreen() {
           await repo.cacheServerReads(serverReads);
           const updated = await repo.getLocalReads();
           setReads(updated);
+          setSyncFailed(false);
         } catch {
           // Offline or network error: local SQLite remains source of truth
+          setSyncFailed(true);
         }
       })();
     } finally {
@@ -472,6 +477,11 @@ export default function ReadingScreen() {
                     />
                   }
                 />
+                {syncFailed && reads.length === 0 ? (
+                  <Txt variant="caption" color="muted" style={{ textAlign: 'center' }}>
+                    Your library hasn’t synced yet. Pull down to try again.
+                  </Txt>
+                ) : null}
 
                 {/* Suggestions from Want-to-Read */}
                 {wantToRead.length > 0 && (
@@ -482,7 +492,7 @@ export default function ReadingScreen() {
                     {wantToRead.slice(0, 3).map((item) => (
                       <Pressable
                         key={item.id}
-                        onPress={() => router.push(`/work/${item.work_id}` as any)}
+                        onPress={() => router.push(workHref(item.work_id, item) as any)}
                         accessibilityRole="button"
                         style={({ pressed }) => [
                           sheet.row,
@@ -542,7 +552,7 @@ export default function ReadingScreen() {
                       {/* Book header */}
                       <View style={[sheet.rowTop, { gap: space[4] }]}>
                         <Pressable
-                          onPress={() => router.push(`/work/${read.work_id}` as any)}
+                          onPress={() => router.push(workHref(read.work_id, read) as any)}
                           accessibilityRole="button"
                           accessibilityLabel={`Open ${read.title ?? 'book'}`}
                         >
@@ -557,7 +567,7 @@ export default function ReadingScreen() {
                           <View style={{ gap: 2 }}>
                             <View style={sheet.rowTop}>
                               <Pressable
-                                onPress={() => router.push(`/work/${read.work_id}` as any)}
+                                onPress={() => router.push(workHref(read.work_id, read) as any)}
                                 accessibilityRole="link"
                                 style={{ flex: 1 }}
                               >
@@ -746,7 +756,7 @@ export default function ReadingScreen() {
 
             {wantToRead.length === 0 ? (
               <EmptyState
-                title="Your queue is clear"
+                title="Nothing saved yet"
                 subtitle="Find books in Discover or scan a barcode to add them here."
                 action={
                   <Button
@@ -766,7 +776,7 @@ export default function ReadingScreen() {
                       key={item.id}
                       onPress={() => {
                         if (bulkMode) toggleSelectBook(item.id);
-                        else router.push(`/work/${item.work_id}` as any);
+                        else router.push(workHref(item.work_id, item) as any);
                       }}
                       accessibilityRole="button"
                       accessibilityState={bulkMode ? { selected: isSelected } : undefined}
@@ -833,7 +843,7 @@ export default function ReadingScreen() {
                       key={item.id}
                       onPress={() => {
                         if (bulkMode) toggleSelectBook(item.id);
-                        else router.push(`/work/${item.work_id}` as any);
+                        else router.push(workHref(item.work_id, item) as any);
                       }}
                       style={{
                         width: '30%',
