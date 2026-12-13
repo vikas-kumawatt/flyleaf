@@ -176,3 +176,44 @@ describe('finishing or stopping a read this phone does not have (LA-04)', () => 
     assert.equal(after!.status, 'finished');
   });
 });
+
+// F19: the repository is built per user, but its writes by read id were not
+// scoped to that user, so one account on a shared phone could change another
+// account's local read. Synthetic ids only.
+describe('a read that belongs to another account on this phone (F19)', () => {
+  const OTHER = 'user-2';
+  let db: NodeSqliteDriver;
+  let otherReadId: string;
+
+  beforeEach(async () => {
+    db = new NodeSqliteDriver(new DatabaseSync(':memory:'));
+    await migrateOfflineDb(db);
+    const other = new OfflineRepository(db, OTHER, offline());
+    await other.saveReadStatus('work-9', 'reading', 3);
+    otherReadId = (await other.getLocalReads())[0]!.id;
+    await other.saveProgress(otherReadId, 40, null);
+  });
+  afterEach(async () => { await db.close(); });
+
+  const snapshot = async () => ({
+    read: await db.getFirst(`SELECT * FROM reads WHERE id = ?`, [otherReadId]),
+    events: await db.getAll(`SELECT * FROM progress_events WHERE read_id = ? ORDER BY id`, [otherReadId]),
+  });
+  const queuedByUser = async () => (await db.getFirst<{ n: number }>(
+    `SELECT COUNT(*) AS n FROM mutation_queue WHERE user_id = ?`, [USER]))!.n;
+
+  async function refused(write: (repo: OfflineRepository) => Promise<unknown>) {
+    const before = await snapshot();
+    const repo = new OfflineRepository(db, USER, offline());
+    await assert.rejects(write(repo), ReadNotFoundError);
+    assert.deepEqual(await snapshot(), before);
+    assert.equal(await queuedByUser(), 0);
+  }
+
+  test('finish is refused', () => refused((r) => r.finishRead(otherReadId, { rating: 1 })));
+  test('DNF is refused', () => refused((r) => r.dnfRead(otherReadId, { abandonedPage: 2 })));
+  test('progress is refused', () => refused((r) => r.saveProgress(otherReadId, 99, null)));
+  test('a review with a rating is refused', () =>
+    refused((r) => r.saveReview(otherReadId, { body: 'synthetic', rating: 1, hearted: true })));
+  test('delete is refused', () => refused((r) => r.deleteRead(otherReadId)));
+});
