@@ -40,17 +40,8 @@ import {
   sheet, SkeletonSettings} from '@/ui/components';
 import { ImportProgressBanner } from '@/ui/ImportProgressBanner';
 import { isExportDownloadable } from '@/lib/exportDownload';
-import { formatBytes, pickedFileProblem, withoutBom } from '@/lib/importFile';
+import { IMPORT_SOURCES as PLATFORMS, formatBytes, pickedFileProblem, withoutBom } from '@/lib/importFile';
 import { space, radius, useTheme } from '@/ui/tokens';
-
-const PLATFORMS: { id: ImportSource; name: string; desc: string; icon: string }[] = [
-  { id: 'goodreads', name: 'Goodreads', desc: 'goodreads_library_export.csv', icon: 'book-outline' },
-  { id: 'storygraph', name: 'The StoryGraph', desc: 'the-storygraph-export.csv', icon: 'stats-chart-outline' },
-  { id: 'librarything', name: 'LibraryThing', desc: 'LibraryThing export (.csv)', icon: 'library-outline' },
-  { id: 'calibre', name: 'Calibre', desc: 'calibre library catalog (.csv)', icon: 'desktop-outline' },
-  { id: 'openlibrary', name: 'OpenLibrary', desc: 'openlibrary reading log', icon: 'globe-outline' },
-  { id: 'openreads', name: 'OpenReads', desc: 'openreads export (.csv)', icon: 'bookmark-outline' },
-];
 
 const sourceName = (id: string) => PLATFORMS.find((p) => p.id === id)?.name ?? id;
 const sentence = (v: string) => (v ? v.charAt(0).toUpperCase() + v.slice(1).replace(/_/g, ' ') : v);

@@ -57,8 +57,9 @@ describe('follow suggestions (SO-52)', () => {
     assert.match(read('src/ui/VerifyEmail.tsx'), /Reviews and comments need a verified email address/);
   });
 
-  test('sign-up leads to it (skippable), and an empty Following feed links to it', () => {
-    assert.match(read('app/auth.tsx'), /router\.replace\('\/onboarding\/follow'/);
+  test('onboarding leads to it (skippable), and an empty Following feed links to it', () => {
+    // LA-03: sign-up now starts at import; follow is a later step (onboarding.test.ts).
+    assert.match(read('src/lib/onboarding.ts'), /follow: `\/onboarding\/follow\?flow=/);
     assert.match(read('app/(tabs)/index.tsx'), /router\.push\('\/onboarding\/follow'/);
     assert.match(read('app/onboarding/follow.tsx'), /'Skip'/);
   });

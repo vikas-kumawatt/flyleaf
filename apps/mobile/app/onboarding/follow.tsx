@@ -4,8 +4,9 @@
 // covers, a follow button), "Follow all", and Continue. The server decides who
 // may be suggested (never blocked, muted, private, followed or banned
 // accounts) and ranks them; this screen only shows them. Skippable, like every
-// onboarding step but sign-up (PRD §4.1). Shown after sign-up, and from the
-// Home feed when it has no one in it.
+// onboarding step but sign-up (PRD §4.1). Shown as onboarding step 3 after
+// sign-up (?flow=onboarding: Skip / Continue lead to the next step, LA-03), and
+// from the Home feed when it has no one in it (they go back).
 //
 // Follows go through the offline queue (D-07-2), like the profile's button.
 // An unverified account cannot follow yet (D-04-1): the verify prompt opens
@@ -15,13 +16,14 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
 
 import { api, type FollowSuggestion } from '@/lib/api';
 import { track } from '@/lib/events';
 import { suggestionReason, toFollowAll } from '@/lib/followSuggestions';
+import { FLOW_PARAM, markStepSkipped, nextOnboardingPath } from '@/lib/onboarding';
 import { useSession } from '@/lib/session';
 import { useOfflineSync } from '@/offline/sync';
 import { Button, Cover, EmptyState, Screen, Txt, sheet, SkeletonList } from '@/ui/components';
@@ -62,8 +64,13 @@ export default function FollowSuggestionsScreen() {
     void load();
   }, [load]);
 
+  const { flow } = useLocalSearchParams<{ flow?: string }>();
+
   const done = () => {
-    if (router.canGoBack()) router.back();
+    if (flow === FLOW_PARAM) {
+      if (followed.size === 0) markStepSkipped('follow');
+      router.replace(nextOnboardingPath('follow') as any);
+    } else if (router.canGoBack()) router.back();
     else router.replace('/');
   };
 
