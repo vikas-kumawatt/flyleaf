@@ -11,6 +11,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Alert, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { api } from '@/lib/api';
+import { loadErrorSubtitle, stateForError } from '@/lib/useRemote';
 import { PRIVATE_ACCOUNT_DETAIL, privacyConfirm } from '@/lib/settings';
 import { Button, EmptyState, Screen, Txt, SkeletonSettings } from '@/ui/components';
 import { ScreenHeader } from '@/ui/ScreenHeader';
@@ -21,16 +22,16 @@ export default function PrivacySettingsScreen() {
   const c = useTheme();
   const insets = useSafeAreaInsets();
   const [isPrivate, setIsPrivate] = useState<boolean | null>(null);
-  const [loadFailed, setLoadFailed] = useState(false);
+  const [loadFailed, setLoadFailed] = useState<ReturnType<typeof stateForError> | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
       setIsPrivate((await api.myProfile()).isPrivate);
-      setLoadFailed(false);
-    } catch {
-      setLoadFailed(true);
+      setLoadFailed(null);
+    } catch (err) {
+      setLoadFailed(stateForError(err));
     }
   }, []);
 
@@ -67,7 +68,7 @@ export default function PrivacySettingsScreen() {
           loadFailed ? (
             <EmptyState
               title="Could not load your privacy setting"
-              subtitle="Check your connection and try again."
+              subtitle={loadErrorSubtitle(loadFailed)}
               action={<Button label="Try again" variant="primary" onPress={() => void load()} />}
             />
           ) : (

@@ -14,6 +14,7 @@ import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
 import { api, type PendingFollowRequest } from '@/lib/api';
+import { loadErrorSubtitle, stateForError } from '@/lib/useRemote';
 import {
   Button,
   EmptyState,
@@ -30,7 +31,7 @@ export default function FollowRequestsScreen() {
 
   const [requests, setRequests] = useState<PendingFollowRequest[]>([]);
   const [loading, setLoading] = useState(true);
-  const [loadFailed, setLoadFailed] = useState(false);
+  const [loadFailed, setLoadFailed] = useState<ReturnType<typeof stateForError> | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [processingId, setProcessingId] = useState<string | null>(null);
 
@@ -39,10 +40,10 @@ export default function FollowRequestsScreen() {
       setLoading(true);
       const res = await api.getPendingFollowRequests();
       setRequests(res.requests);
-      setLoadFailed(false);
-    } catch {
+      setLoadFailed(null);
+    } catch (err) {
       // Network errors keep the list as it was; the error state below offers a retry when it is empty.
-      setLoadFailed(true);
+      setLoadFailed(stateForError(err));
     } finally {
       setLoading(false);
     }
@@ -135,7 +136,7 @@ export default function FollowRequestsScreen() {
         ) : requests.length === 0 && loadFailed ? (
           <EmptyState
             title="Could not load follow requests"
-            subtitle="Check your connection and try again."
+            subtitle={loadErrorSubtitle(loadFailed)}
             action={<Button label="Try again" variant="primary" onPress={() => void fetchRequests()} />}
           />
         ) : requests.length === 0 ? (

@@ -8,6 +8,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { api, FlyleafApiError } from '@/lib/api';
+import { loadErrorSubtitle, stateForError } from '@/lib/useRemote';
 import { useSession } from '@/lib/session';
 import { Button, Screen, Skeleton, Txt, sheet } from '@/ui/components';
 import { space } from '@/ui/tokens';
@@ -21,11 +22,15 @@ export default function VerifyEmailScreen() {
   const { user, refreshUser } = useSession();
   const [state, setState] = useState<State>(token ? 'verifying' : 'missing');
   const [notice, setNotice] = useState<string | null>(null);
+  // Offline or a server error: say which, and let the reader try again (LA-04).
+  const [failure, setFailure] = useState<ReturnType<typeof stateForError>>('error');
+  const [attempt, setAttempt] = useState(0);
   const started = useRef(false);
 
   useEffect(() => {
     if (!token || started.current) return;
     started.current = true;
+    setState('verifying');
     (async () => {
       try {
         await api.verifyEmail(token);
@@ -33,10 +38,11 @@ export default function VerifyEmailScreen() {
         if (user) void refreshUser().catch(() => {});
       } catch (err) {
         // 400 invalid_or_expired_token covers expired, used and unknown alike.
+        setFailure(stateForError(err));
         setState(err instanceof FlyleafApiError && err.status === 400 ? 'expired' : 'error');
       }
     })();
-  }, [token, user, refreshUser]);
+  }, [token, user, refreshUser, attempt]);
 
   const sendNewLink = async () => {
     if (!user) {
@@ -94,9 +100,17 @@ export default function VerifyEmailScreen() {
           <>
             <Txt variant="displayM">We couldn't verify your email</Txt>
             <Txt variant="body" color="ink2">
-              Check your connection, then open the link again.
+              {loadErrorSubtitle(failure)}
             </Txt>
-            <Button label="Go to home" variant="primary" onPress={() => router.replace('/')} />
+            <Button
+              label="Try again"
+              variant="primary"
+              onPress={() => {
+                started.current = false;
+                setAttempt((n) => n + 1);
+              }}
+            />
+            <Button label="Go to home" variant="secondary" onPress={() => router.replace('/')} />
           </>
         )}
       </View>

@@ -9,7 +9,7 @@
 // - Per-entry notes set in the serif under a rule (PRD §15.2)
 // - Empty states with contextual prompts for owner vs visitor
 
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useRef, useState, useCallback } from 'react';
 import {
   View,
   ScrollView,
@@ -56,6 +56,10 @@ export default function ShelfDetailScreen() {
 
   const isOwner = Boolean(user?.id && shelf?.user_id === user.id);
 
+  // Set once the shelf has loaded: a failed refresh after that keeps the reader
+  // on the shelf they were reading instead of sending them back (LA-04).
+  const loadedOnce = useRef(false);
+
   const loadData = useCallback(async () => {
     if (!id) return;
     try {
@@ -64,6 +68,7 @@ export default function ShelfDetailScreen() {
         api.getShelfItems(id, { limit: SHELF_ITEMS_PAGE }),
       ]);
       setShelf(shelfRes.shelf);
+      loadedOnce.current = true;
       setItems(itemsRes.data);
       setItemsTotal(itemsRes.total);
       setIsSaved(Boolean(shelfRes.shelf.is_saved));
@@ -76,8 +81,11 @@ export default function ShelfDetailScreen() {
         is_owner: Boolean(user?.id && shelfRes.shelf.user_id === user.id),
       });
     } catch (err: any) {
-      Alert.alert('Shelf unavailable', err?.message || 'This shelf could not be found or is private.');
-      router.back();
+      // Refocusing or pulling to refresh while offline keeps the shelf on screen.
+      if (!loadedOnce.current) {
+        Alert.alert('Shelf unavailable', err?.message || 'This shelf could not be found or is private.');
+        router.back();
+      }
     } finally {
       setLoading(false);
       setRefreshing(false);

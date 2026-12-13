@@ -20,6 +20,7 @@ import { useDatabase } from '@/offline/db';
 import { OfflineRepository } from '@/offline/repository';
 import type { LocalRead } from '@/offline/schema';
 import { api } from '@/lib/api';
+import { loadErrorSubtitle, stateForError } from '@/lib/useRemote';
 import {
   Button,
   Card,
@@ -50,6 +51,7 @@ export default function WallScreen() {
 
   const [reads, setReads] = useState<LocalRead[]>([]);
   const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState<ReturnType<typeof stateForError> | null>(null);
   const [refreshing, setRefreshing] = useState(false);
 
   // Filters
@@ -65,7 +67,11 @@ export default function WallScreen() {
   const itemWidth = (width - space[4] * 2 - colGap * (numColumns - 1)) / numColumns;
 
   const loadReads = useCallback(async () => {
-    if (!targetUserId) return;
+    if (!targetUserId) {
+      setLoading(false);
+      return;
+    }
+    setFailed(null);
     try {
       if (!isOtherUser && db && user) {
         // Load local SQLite for instant feel
@@ -79,8 +85,9 @@ export default function WallScreen() {
             await repo.cacheServerReads(server);
             const updated = await repo.getLocalReads();
             setReads(updated.filter((r) => r.status === 'finished'));
-          } catch {
-            // offline fallback
+          } catch (err) {
+            // Offline: the covers on this phone stay; with none, the error shows.
+            setFailed(stateForError(err));
           }
         })();
       } else {
@@ -118,8 +125,8 @@ export default function WallScreen() {
               synced: 1,
             }))
           );
-        } catch {
-          // network error
+        } catch (err) {
+          setFailed(stateForError(err));
         }
       }
     } finally {
@@ -299,6 +306,13 @@ export default function WallScreen() {
       >
         {loading && reads.length === 0 ? (
           <SkeletonCoverGrid count={12} columns={numColumns} style={{ padding: 0 }} />
+        ) : failed && reads.length === 0 ? (
+          // A failed load is not an empty wall (LA-04).
+          <EmptyState
+            title="Couldn’t load this wall"
+            subtitle={loadErrorSubtitle(failed)}
+            action={<Button label="Try again" variant="secondary" onPress={() => void loadReads()} />}
+          />
         ) : processedReads.length === 0 ? (
           <EmptyState
             title="No covers to display"

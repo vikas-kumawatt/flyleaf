@@ -20,10 +20,12 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
 import { api, type ProfileFavourite, type Work } from '@/lib/api';
 import { track } from '@/lib/events';
+import { loadErrorSubtitle, stateForError } from '@/lib/useRemote';
 import { FLOW_PARAM, markStepSkipped, nextOnboardingPath } from '@/lib/onboarding';
 import {
   Button,
   Cover,
+  EmptyState,
   Screen,
   Txt,
   sheet, SkeletonList} from '@/ui/components';
@@ -84,6 +86,8 @@ export default function FavouritesPickerScreen() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [favourites, setFavourites] = useState<ProfileFavourite[]>([]);
+  // A failed load is not "no favourites": saving then would erase the saved ones (LA-04).
+  const [loadFailed, setLoadFailed] = useState<ReturnType<typeof stateForError> | null>(null);
 
   // Search sheet state
   const [searchTargetSlot, setSearchTargetSlot] = useState<number | null>(null);
@@ -95,10 +99,11 @@ export default function FavouritesPickerScreen() {
   const loadFavourites = useCallback(async () => {
     try {
       setLoading(true);
+      setLoadFailed(null);
       const profile = await api.myProfile();
       setFavourites(profile.favourites || []);
-    } catch {
-      // Fallback
+    } catch (err) {
+      setLoadFailed(stateForError(err));
     } finally {
       setLoading(false);
     }
@@ -193,6 +198,7 @@ export default function FavouritesPickerScreen() {
   const handleSave = async () => {
     // Continue with no books picked is a skip (PRD §6.10: enabled at 0).
     if (inOnboarding && favourites.length === 0) return leave();
+    if (loadFailed) return;
     try {
       setSaving(true);
       void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
@@ -247,7 +253,7 @@ export default function FavouritesPickerScreen() {
 
           <Pressable
             onPress={handleSave}
-            disabled={saving}
+            disabled={saving || loadFailed !== null}
             accessibilityRole="button"
             accessibilityLabel={inOnboarding ? 'Continue' : 'Save favourites'}
             hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
@@ -281,6 +287,12 @@ export default function FavouritesPickerScreen() {
 
         {loading ? (
           <SkeletonList lead="cover" rows={4} style={{ paddingHorizontal: 0, paddingTop: 0 }} />
+        ) : loadFailed ? (
+          <EmptyState
+            title="Couldn’t load your favourites"
+            subtitle={loadErrorSubtitle(loadFailed)}
+            action={<Button label="Try again" variant="secondary" onPress={() => void loadFavourites()} />}
+          />
         ) : (
           <View>
             {/* Render 4 slots */}

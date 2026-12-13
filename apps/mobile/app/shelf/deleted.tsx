@@ -9,6 +9,7 @@ import { Alert, ScrollView, View } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import { api } from '@/lib/api';
+import { loadErrorSubtitle, stateForError } from '@/lib/useRemote';
 import { track } from '@/lib/events';
 import { Button, EmptyState, Screen, Txt, SkeletonList } from '@/ui/components';
 import { space, useTheme } from '@/ui/tokens';
@@ -25,15 +26,18 @@ export default function DeletedShelvesScreen() {
   const router = useRouter();
   const [loading, setLoading] = useState(true);
   const [shelves, setShelves] = useState<DeletedShelf[]>([]);
+  // Inline, not an Alert over "Nothing deleted recently" (LA-04).
+  const [failed, setFailed] = useState<ReturnType<typeof stateForError> | null>(null);
   const [restoring, setRestoring] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
       setLoading(true);
+      setFailed(null);
       const res = await api.getDeletedShelves();
       setShelves(res.shelves);
-    } catch (err: any) {
-      Alert.alert('Could not load deleted shelves', err?.message || 'Please try again.');
+    } catch (err) {
+      setFailed(stateForError(err));
     } finally {
       setLoading(false);
     }
@@ -73,6 +77,12 @@ export default function DeletedShelvesScreen() {
       <ScrollView contentContainerStyle={{ padding: space[4] }}>
         {loading && shelves.length === 0 ? (
           <SkeletonList rows={3} lead="cover" style={{ paddingHorizontal: 0, paddingTop: 0 }} />
+        ) : failed && shelves.length === 0 ? (
+          <EmptyState
+            title="Couldn’t load deleted shelves"
+            subtitle={loadErrorSubtitle(failed)}
+            action={<Button label="Try again" variant="secondary" onPress={() => void load()} />}
+          />
         ) : shelves.length === 0 ? (
           <EmptyState
             title="Nothing deleted recently"

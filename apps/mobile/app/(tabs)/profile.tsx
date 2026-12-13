@@ -50,6 +50,7 @@ import { GoalRing } from '@/ui/GoalRing';
 import { GoalSheet } from '@/ui/GoalSheet';
 import { StatStrip } from '@/ui/StatCard';
 import { deviceTimeZone, goalRingModel, streakCopy } from '@/lib/statsView';
+import { loadErrorSubtitle, stateForError } from '@/lib/useRemote';
 
 export default function ProfileScreen() {
   const c = useTheme();
@@ -100,6 +101,10 @@ export default function ProfileScreen() {
   const [reads, setReads] = useState<LocalRead[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  // A failed load is not a new account: no zeros, no empty favourites, no
+  // "Set goal" for a goal that exists, no Edit that would save blanks (LA-04).
+  const [profileFailed, setProfileFailed] = useState<ReturnType<typeof stateForError> | null>(null);
+  const [goalFailed, setGoalFailed] = useState(false);
 
   // Edit Profile Modal
   const [editModalVisible, setEditModalVisible] = useState(false);
@@ -127,6 +132,9 @@ export default function ProfileScreen() {
         setProfile(profileRes.value);
         setEditDisplayName(profileRes.value.displayName || '');
         setEditBio(profileRes.value.bio || '');
+        setProfileFailed(null);
+      } else {
+        setProfileFailed(stateForError(profileRes.reason));
       }
 
       if (statsRes.status === 'fulfilled') {
@@ -135,6 +143,7 @@ export default function ProfileScreen() {
       if (goalRes.status === 'fulfilled') {
         setGoal(goalRes.value);
       }
+      setGoalFailed(goalRes.status === 'rejected');
 
       // 2. Fetch local reads for Currently Reading and Wall
       if (db && user) {
@@ -303,7 +312,7 @@ export default function ProfileScreen() {
                   style={[sheet.row, { gap: space[1], minHeight: 44 }]}
                 >
                   <Txt variant="body" tabular style={{ fontWeight: '500' }}>
-                    {profile?.followerCount ?? 0}
+                    {profile ? profile.followerCount : '—'}
                   </Txt>
                   <Txt variant="body" color="ink2">
                     followers
@@ -319,7 +328,7 @@ export default function ProfileScreen() {
                   style={[sheet.row, { gap: space[1], minHeight: 44 }]}
                 >
                   <Txt variant="body" tabular style={{ fontWeight: '500' }}>
-                    {profile?.followingCount ?? 0}
+                    {profile ? profile.followingCount : '—'}
                   </Txt>
                   <Txt variant="body" color="ink2">
                     following
@@ -330,17 +339,18 @@ export default function ProfileScreen() {
               {/* Bio */}
               {profile?.bio ? (
                 <Txt variant="body">{profile.bio}</Txt>
-              ) : (
+              ) : profile ? (
                 <Txt variant="caption" color="muted">
                   No bio yet · Edit profile to add one
                 </Txt>
-              )}
+              ) : null}
 
               {/* One action: edit. Sharing is a quiet text action beside it. */}
               <View style={[sheet.row, { gap: space[2], flexWrap: 'wrap' }]}>
                 <Button
                   label="Edit profile"
                   variant="secondary"
+                  disabled={!profile}
                   onPress={() => {
                     void Haptics.selectionAsync();
                     setEditModalVisible(true);
@@ -393,6 +403,12 @@ export default function ProfileScreen() {
                   <Skeleton width="100%" height={72} borderRadius={radius.lg} />
                 </View>
               </View>
+            ) : !profile && profileFailed ? (
+              <EmptyState
+                title="Couldn’t load your profile"
+                subtitle={loadErrorSubtitle(profileFailed)}
+                action={<Button label="Try again" variant="secondary" onPress={() => void loadData()} />}
+              />
             ) : (
               <>
                 {/* 2. FAVOURITES (taste before volume) */}
@@ -488,6 +504,7 @@ export default function ProfileScreen() {
                   <StatStrip
                     figures={streak ? [{ value: streak.hero, label: streak.label, detail: streak.detail ?? undefined }] : []}
                     trailing={
+                      goal || !goalFailed ? (
                       <GoalRing
                         model={goalRingModel(goal)}
                         emptyLabel="Set goal"
@@ -496,6 +513,7 @@ export default function ProfileScreen() {
                           setGoalSheetVisible(true);
                         }}
                       />
+                      ) : undefined
                     }
                   />
                 </Section>

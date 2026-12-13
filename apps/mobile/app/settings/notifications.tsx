@@ -14,6 +14,7 @@ import { ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { UpdateNotificationPreferencesRequest } from '@flyleaf/api-client';
 import { api, type NotificationPreferences } from '@/lib/api';
+import { loadErrorSubtitle, stateForError } from '@/lib/useRemote';
 import { enablePush, pushPermissionGranted } from '@/lib/push';
 import {
   applyPatch,
@@ -38,7 +39,7 @@ export default function NotificationSettingsScreen() {
   const c = useTheme();
   const insets = useSafeAreaInsets();
   const [prefs, setPrefs] = useState<NotificationPreferences | null>(null);
-  const [loadFailed, setLoadFailed] = useState(false);
+  const [loadFailed, setLoadFailed] = useState<ReturnType<typeof stateForError> | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [osPushOff, setOsPushOff] = useState(false);
 
@@ -52,9 +53,9 @@ export default function NotificationSettingsScreen() {
   const load = useCallback(async () => {
     try {
       setPrefs(await api.getNotificationPreferences());
-      setLoadFailed(false);
-    } catch {
-      setLoadFailed(true);
+      setLoadFailed(null);
+    } catch (err) {
+      setLoadFailed(stateForError(err));
     }
   }, []);
 
@@ -85,7 +86,7 @@ export default function NotificationSettingsScreen() {
           {loadFailed ? (
             <EmptyState
               title="Could not load your notification settings"
-              subtitle="Check your connection and try again."
+              subtitle={loadErrorSubtitle(loadFailed)}
               action={<Button label="Try again" variant="primary" onPress={() => void load()} />}
             />
           ) : (

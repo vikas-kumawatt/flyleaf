@@ -14,6 +14,7 @@ import { FlashList } from '@shopify/flash-list';
 import { Image } from 'expo-image';
 import * as Haptics from 'expo-haptics';
 import { api, type NotificationItem } from '@/lib/api';
+import { loadErrorSubtitle, stateForError } from '@/lib/useRemote';
 import { track } from '@/lib/events';
 import { useSession } from '@/lib/session';
 import {
@@ -51,7 +52,7 @@ export default function NotificationsScreen() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
-  const [error, setError] = useState(false);
+  const [error, setError] = useState<ReturnType<typeof stateForError> | null>(null);
   const [pushOff, setPushOff] = useState(false);
 
   const load = useCallback(async () => {
@@ -60,9 +61,9 @@ export default function NotificationsScreen() {
       setItems(page.items);
       setCursor(page.next_cursor);
       setUnread(page.unread_count);
-      setError(false);
-    } catch {
-      setError(true);
+      setError(null);
+    } catch (err) {
+      setError(stateForError(err));
     } finally {
       setLoading(false);
     }
@@ -234,7 +235,7 @@ export default function NotificationsScreen() {
       ) : error && items.length === 0 ? (
         <EmptyState
           title="Couldn't load notifications"
-          subtitle="Check your connection and try again."
+          subtitle={loadErrorSubtitle(error)}
           action={<Button label="Try again" variant="secondary" onPress={() => void load()} />}
         />
       ) : (

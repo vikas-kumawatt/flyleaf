@@ -9,6 +9,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
 
 import { api, type ModerationNotice, type Report } from '@/lib/api';
+import { loadErrorSubtitle, stateForError } from '@/lib/useRemote';
 import { REPORT_REASONS, appealStatus } from '@/lib/moderation';
 import { Button, EmptyState, Screen, SkeletonList, Txt, sheet } from '@/ui/components';
 import { space, useTheme } from '@/ui/tokens';
@@ -24,12 +25,12 @@ export default function YourReportsScreen() {
   const [notices, setNotices] = useState<ModerationNotice[]>([]);
   const [refreshing, setRefreshing] = useState(false);
   const [loaded, setLoaded] = useState(false);
-  const [reportsFailed, setReportsFailed] = useState(false);
+  const [reportsFailed, setReportsFailed] = useState<ReturnType<typeof stateForError> | null>(null);
 
   const load = useCallback(async () => {
     const [r, n] = await Promise.allSettled([api.getMyReports(), api.getModerationNotices()]);
     if (r.status === 'fulfilled') setReports(r.value.reports);
-    setReportsFailed(r.status === 'rejected');
+    setReportsFailed(r.status === 'rejected' ? stateForError(r.reason) : null);
     if (n.status === 'fulfilled') setNotices(n.value.notices);
     setLoaded(true);
   }, []);
@@ -97,7 +98,7 @@ export default function YourReportsScreen() {
         ) : reports.length === 0 && reportsFailed ? (
           <EmptyState
             title="Could not load your reports"
-            subtitle="Check your connection and try again."
+            subtitle={loadErrorSubtitle(reportsFailed)}
             action={<Button label="Try again" variant="primary" onPress={() => void load()} />}
           />
         ) : reports.length === 0 ? (

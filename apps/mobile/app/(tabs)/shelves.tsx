@@ -28,6 +28,7 @@ import { useSession } from '@/lib/session';
 import { useGuestShelf } from '@/lib/guest';
 import { useActionGate } from '@/ui/ActionGate';
 import { api, type ShelfWithWorkState, type Shelf } from '@/lib/api';
+import { loadErrorSubtitle, stateForError } from '@/lib/useRemote';
 import {
   STARTER_SHELVES,
   type StarterShelfSuggestion,
@@ -272,7 +273,14 @@ export default function ShelvesScreen() {
 
   // Shelves state
   const [shelves, setShelves] = useState<ShelfWithWorkState[]>([]);
-  const [loading, setLoading] = useState(false);
+  // True from the start: the starter shelves must not flash before the first load.
+  const [loading, setLoading] = useState(true);
+  // A failed load with nothing on screen is an error, not "no shelves" (LA-04):
+  // for Mine that would offer starter shelves the reader may already have.
+  type LoadFailure = ReturnType<typeof stateForError> | null;
+  const [mineFailed, setMineFailed] = useState<LoadFailure>(null);
+  const [savedFailed, setSavedFailed] = useState<LoadFailure>(null);
+  const [browseFailed, setBrowseFailed] = useState<LoadFailure>(null);
   const [savedShelves, setSavedShelves] = useState<Shelf[]>([]);
   // Saved shelves are paged by the API (audit 11).
   const [savedTotal, setSavedTotal] = useState(0);
@@ -297,9 +305,11 @@ export default function ShelvesScreen() {
       setLoading(true);
       const res = await api.getMyShelves();
       setShelves(res.shelves || []);
+      setMineFailed(null);
       track('shelves_viewed', { tab: 'mine', count: res.shelves?.length ?? 0 });
-    } catch {
-      // Fallback silently if network offline
+    } catch (err) {
+      // Shelves already on screen stay; with none, the error state shows.
+      setMineFailed(stateForError(err));
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -314,9 +324,10 @@ export default function ShelvesScreen() {
       const res = await api.getSavedShelves({ limit: SAVED_PAGE });
       setSavedShelves(res.shelves || []);
       setSavedTotal(res.total ?? res.shelves?.length ?? 0);
+      setSavedFailed(null);
       track('shelves_viewed', { tab: 'saved', count: res.total ?? res.shelves?.length ?? 0 });
-    } catch {
-      // Fallback silently if network offline
+    } catch (err) {
+      setSavedFailed(stateForError(err));
     } finally {
       setSavedLoading(false);
       setRefreshing(false);
@@ -354,9 +365,10 @@ export default function ShelvesScreen() {
         });
         setBrowseShelvesList(res.shelves || []);
         setBrowseTotal(res.total ?? 0);
+        setBrowseFailed(null);
         track('shelves_viewed', { tab: 'discover', count: res.shelves?.length ?? 0 });
-      } catch {
-        // Fallback silently if network offline
+      } catch (err) {
+        setBrowseFailed(stateForError(err));
       } finally {
         setBrowseLoading(false);
         setRefreshing(false);
@@ -641,6 +653,12 @@ export default function ShelvesScreen() {
                 grid={viewMode === 'grid'}
                 tileWidth={tileWidth}
               />
+            ) : mineFailed && shelves.length === 0 ? (
+              <EmptyState
+                title="Couldn’t load your shelves"
+                subtitle={loadErrorSubtitle(mineFailed)}
+                action={<Button label="Try again" variant="secondary" onPress={() => void loadShelves()} />}
+              />
             ) : shelves.length === 0 ? (
               // Empty state with 3 Start with one of these (PRD §6.33)
               <View style={{ gap: space[6] }}>
@@ -779,6 +797,12 @@ export default function ShelvesScreen() {
                 grid={viewMode === 'grid'}
                 tileWidth={tileWidth}
               />
+            ) : savedFailed && savedShelves.length === 0 ? (
+              <EmptyState
+                title="Couldn’t load saved shelves"
+                subtitle={loadErrorSubtitle(savedFailed)}
+                action={<Button label="Try again" variant="secondary" onPress={() => void loadSavedShelves()} />}
+              />
             ) : savedShelves.length === 0 ? (
               <EmptyState
                 title="No saved shelves yet"
@@ -879,6 +903,12 @@ export default function ShelvesScreen() {
                 label="Loading curated shelves"
                 grid={viewMode === 'grid'}
                 tileWidth={tileWidth}
+              />
+            ) : browseFailed && browseShelvesList.length === 0 ? (
+              <EmptyState
+                title="Couldn’t load shelves"
+                subtitle={loadErrorSubtitle(browseFailed)}
+                action={<Button label="Try again" variant="secondary" onPress={() => void loadBrowseShelves()} />}
               />
             ) : browseShelvesList.length === 0 ? (
               <EmptyState

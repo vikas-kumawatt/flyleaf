@@ -24,6 +24,8 @@ import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { api, type Work, type Edition } from '@/lib/api';
 import { useSession } from '@/lib/session';
+import { stateForError } from '@/lib/useRemote';
+import { RemoteStatus } from '@/ui/RemoteStatus';
 import { useActionGate } from '@/ui/ActionGate';
 import { useDatabase } from '@/offline/db';
 import { OfflineRepository } from '@/offline/repository';
@@ -56,6 +58,9 @@ export default function EditionPickerScreen() {
   const insets = useSafeAreaInsets();
 
   const [work, setWork] = useState<Work | null>(null);
+  // Without this a failed load was a skeleton for ever (LA-04).
+  const [failed, setFailed] = useState<ReturnType<typeof stateForError> | null>(null);
+  const [retry, setRetry] = useState(0);
   const [selectedEditionId, setSelectedEditionId] = useState<string | null>(null);
   const [formatFilter, setFormatFilter] = useState<'all' | 'paperback' | 'hardcover' | 'ebook' | 'audiobook'>('all');
   const [savedSuccess, setSavedSuccess] = useState(false);
@@ -65,15 +70,20 @@ export default function EditionPickerScreen() {
 
   useEffect(() => {
     if (id) {
+      setFailed(null);
       api.work(id).then((w) => {
         setWork(w);
         const first = w.editions?.[0];
         if (first) {
           setSelectedEditionId(first.id);
         }
-      }).catch(() => {});
+      }).catch((err) => setFailed(stateForError(err)));
     }
-  }, [id]);
+  }, [id, retry]);
+
+  if (!work && failed) {
+    return <RemoteStatus remote={{ state: failed }} noun="book" onRetry={() => setRetry((n) => n + 1)} />;
+  }
 
   if (!work) {
     // Shape-matched to the header and the edition rows below (design.md §5).

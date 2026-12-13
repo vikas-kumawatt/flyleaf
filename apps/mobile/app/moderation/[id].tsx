@@ -11,6 +11,7 @@ import { Ionicons } from '@expo/vector-icons';
 
 import { api, ApiError, type ModerationNotice } from '@/lib/api';
 import { APPEAL_MAX, appealStatus } from '@/lib/moderation';
+import { loadErrorSubtitle, stateForError } from '@/lib/useRemote';
 import { Button, Card, EmptyState, Screen, Txt, sheet, Skeleton } from '@/ui/components';
 import { fontFamilies, radius, space, useTheme } from '@/ui/tokens';
 
@@ -20,17 +21,22 @@ export default function ModerationNoticeScreen() {
   const insets = useSafeAreaInsets();
   const { id } = useLocalSearchParams<{ id: string }>();
   const [notice, setNotice] = useState<ModerationNotice | null>(null);
-  const [missing, setMissing] = useState(false);
+  // Only a 404 means the notice is gone; offline or a server error can be retried (LA-04).
+  const [failed, setFailed] = useState<ReturnType<typeof stateForError> | null>(null);
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
-    if (!id) return;
+    if (!id) {
+      setFailed('missing');
+      return;
+    }
+    setFailed(null);
     try {
       setNotice(await api.getModerationNotice(String(id)));
-    } catch {
-      setMissing(true);
+    } catch (err) {
+      setFailed(stateForError(err));
     }
   }, [id]);
 
@@ -64,8 +70,14 @@ export default function ModerationNoticeScreen() {
         </View>
       </View>
       <ScrollView contentContainerStyle={{ padding: space[4], paddingBottom: insets.bottom + space[8], gap: space[3] }}>
-        {missing ? (
+        {failed === 'missing' ? (
           <EmptyState title="Not found" subtitle="This notice is no longer available." />
+        ) : failed && !notice ? (
+          <EmptyState
+            title="Couldn’t load this notice"
+            subtitle={loadErrorSubtitle(failed)}
+            action={<Button label="Try again" variant="secondary" onPress={() => void load()} />}
+          />
         ) : !notice ? (
           <View accessible accessibilityLabel="Loading" accessibilityState={{ busy: true }} style={{ gap: space[3] }}>
             <Skeleton width="50%" height={20} />

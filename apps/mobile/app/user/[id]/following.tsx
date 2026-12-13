@@ -14,6 +14,7 @@ import { useRouter, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
 import { api, FlyleafApiError, type FollowUserListItem } from '@/lib/api';
+import { loadErrorSubtitle, stateForError } from '@/lib/useRemote';
 import { useSession } from '@/lib/session';
 import { useActionGate } from '@/ui/ActionGate';
 import { useOfflineSync } from '@/offline/sync';
@@ -41,7 +42,7 @@ export default function FollowingScreen() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [notFound, setNotFound] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState<ReturnType<typeof stateForError> | null>(null);
   const [processingId, setProcessingId] = useState<string | null>(null);
   const [more, setMore] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -51,7 +52,7 @@ export default function FollowingScreen() {
     try {
       setLoading(true);
       setNotFound(false);
-      setFailed(false);
+      setFailed(null);
       const res = await api.getFollowing(id, { limit: FOLLOW_PAGE_SIZE, offset: 0 });
       setUsers(res.users);
       setTotal(res.total);
@@ -60,7 +61,7 @@ export default function FollowingScreen() {
       if (err?.status === 404 || err?.code === 'not_found') {
         setNotFound(true);
       } else {
-        setFailed(true);
+        setFailed(stateForError(err));
       }
     } finally {
       setLoading(false);
@@ -186,7 +187,7 @@ export default function FollowingScreen() {
         ) : failed && users.length === 0 ? (
           <EmptyState
             title="We couldn't load this list"
-            subtitle="Check your connection and try again"
+            subtitle={loadErrorSubtitle(failed)}
             action={<Button label="Try again" variant="secondary" onPress={() => void fetchFollowing()} />}
           />
         ) : users.length === 0 ? (

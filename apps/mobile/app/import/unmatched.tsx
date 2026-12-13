@@ -25,6 +25,7 @@ import {
   type ImportResponse,
   type Work,
 } from '@/lib/api';
+import { loadErrorSubtitle, stateForError } from '@/lib/useRemote';
 import {
   Button,
   Cover,
@@ -43,6 +44,8 @@ export default function UnmatchedReviewScreen() {
   const [importJob, setImportJob] = useState<ImportResponse | null>(null);
   const [rows, setRows] = useState<ImportRowItem[]>([]);
   const [loading, setLoading] = useState(true);
+  // A failed load is not "every book is sorted" (LA-04).
+  const [failed, setFailed] = useState<ReturnType<typeof stateForError> | null>(null);
 
   // Active search per rowNo: { [rowNo]: { query: string, results: Work[], loading: boolean } }
   const [searchStates, setSearchStates] = useState<
@@ -53,9 +56,15 @@ export default function UnmatchedReviewScreen() {
   const [skippingRow, setSkippingRow] = useState<number | null>(null);
 
   const loadData = useCallback(async () => {
-    if (!id) return;
+    if (!id) {
+      // A link without an import id: nothing to load, and no skeleton for ever.
+      setFailed('missing');
+      setLoading(false);
+      return;
+    }
     try {
       setLoading(true);
+      setFailed(null);
       const [jobRes, rowsRes] = await Promise.all([
         api.getImport(id),
         api.getImportRows(id, { state: 'unmatched', limit: 100 }),
@@ -75,8 +84,8 @@ export default function UnmatchedReviewScreen() {
         };
       }
       setSearchStates(initialSearch);
-    } catch (err: any) {
-      Alert.alert('Error', err.message || 'Failed to load unmatched items.');
+    } catch (err) {
+      setFailed(stateForError(err));
     } finally {
       setLoading(false);
     }
@@ -224,6 +233,14 @@ export default function UnmatchedReviewScreen() {
       <ScrollView contentContainerStyle={{ padding: space[4], paddingBottom: insets.bottom + space[8] }}>
         {loading ? (
           <SkeletonList lead="cover" rows={4} style={{ paddingHorizontal: 0, paddingTop: 0 }} />
+        ) : failed === 'missing' ? (
+          <EmptyState title="This import isn’t available" subtitle="It may have been removed, or the link is out of date." />
+        ) : failed ? (
+          <EmptyState
+            title="Couldn’t load unmatched books"
+            subtitle={loadErrorSubtitle(failed)}
+            action={<Button label="Try again" variant="secondary" onPress={() => void loadData()} />}
+          />
         ) : rows.length === 0 ? (
           <EmptyState
             title="Every book is sorted"

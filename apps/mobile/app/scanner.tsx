@@ -26,6 +26,7 @@ import { CameraView, useCameraPermissions } from 'expo-camera';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { api } from '@/lib/api';
+import { loadErrorSubtitle, stateForError } from '@/lib/useRemote';
 import {
   Button,
   Card,
@@ -101,7 +102,7 @@ export default function ScannerScreen() {
           ? `No edition found in catalog for ISBN ${cleaned}.`
           : err instanceof FlyleafApiError && err.status === 422
             ? 'That barcode is not a valid ISBN.'
-            : 'Could not look that up. Check your connection and try again.',
+            : `Could not look that up. ${loadErrorSubtitle(stateForError(err))}`,
       );
       lastMiss.current = { code: isbn, at: Date.now() };
       setScanned(false);

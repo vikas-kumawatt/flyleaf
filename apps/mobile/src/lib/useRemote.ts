@@ -26,6 +26,17 @@ export function stateForError(err: unknown): 'missing' | 'server' | 'error' {
   return 'error';
 }
 
+/**
+ * What a failed load says under its title (LA-04), the same words on every
+ * screen. A 404 on a list is the server's answer too, so only "no answer at
+ * all" tells the reader to check their connection.
+ */
+export function loadErrorSubtitle(kind: 'missing' | 'server' | 'error'): string {
+  return kind === 'error'
+    ? 'Check your connection and try again.'
+    : 'Something went wrong on our side. Try again in a moment.';
+}
+
 export function useRemote<T>(load: (() => Promise<T>) | null, deps: unknown[]) {
   const [value, setValue] = useState<RemoteState<T>>({ state: 'loading' });
 

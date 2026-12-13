@@ -39,7 +39,7 @@ import { AddToShelfSheet } from '@/ui/AddToShelfSheet';
 import { budgetTracker } from '@/lib/budgetTracker';
 import { useDatabase } from '@/offline/db';
 import { OfflineRepository } from '@/offline/repository';
-import { useRemote } from '@/lib/useRemote';
+import { loadErrorSubtitle, stateForError, useRemote } from '@/lib/useRemote';
 import { encodeShareOptions, type ShareOption } from '@/lib/shareCard';
 import { RemoteStatus } from '@/ui/RemoteStatus';
 import {
@@ -162,6 +162,8 @@ export default function WorkScreen() {
   const [reviewsList, setReviewsList] = useState<Review[]>([]);
   const [reviewsTotal, setReviewsTotal] = useState(0);
   const [reviewsLoading, setReviewsLoading] = useState(false);
+  // A failed load is not "no reviews yet" (LA-04).
+  const [reviewsFailed, setReviewsFailed] = useState<ReturnType<typeof stateForError> | null>(null);
   const [reviewSort, setReviewSort] = useState<'friends' | 'likes' | 'newest' | 'highest' | 'lowest'>('friends');
   const [ratingFilter, setRatingFilter] = useState<number | null>(null);
   const [revealedSpoilers, setRevealedSpoilers] = useState<Set<string>>(new Set());
@@ -169,6 +171,7 @@ export default function WorkScreen() {
   const loadReviews = async () => {
     if (!id) return;
     setReviewsLoading(true);
+    setReviewsFailed(null);
     try {
       const res = await api.client.getWorkReviews(id, {
         sort: reviewSort,
@@ -176,8 +179,8 @@ export default function WorkScreen() {
       });
       setReviewsList(res.data);
       setReviewsTotal(res.total);
-    } catch {
-      // Ignore
+    } catch (err) {
+      setReviewsFailed(stateForError(err));
     } finally {
       setReviewsLoading(false);
     }
@@ -843,6 +846,12 @@ export default function WorkScreen() {
               {/* Reviews List: ruled rows */}
               {reviewsLoading ? (
                 <SkeletonList rows={3} lead="avatar" style={{ paddingHorizontal: 0 }} />
+              ) : reviewsFailed && reviewsList.length === 0 ? (
+                <EmptyState
+                  title="Couldn’t load reviews"
+                  subtitle={loadErrorSubtitle(reviewsFailed)}
+                  action={<Button label="Try again" variant="secondary" onPress={() => void loadReviews()} />}
+                />
               ) : reviewsList.length === 0 ? (
                 <EmptyState
                   title="No reviews yet"

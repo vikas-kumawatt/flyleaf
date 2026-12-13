@@ -3,7 +3,7 @@
 
 import React from 'react';
 import { View } from 'react-native';
-import type { RemoteState } from '@/lib/useRemote';
+import { loadErrorSubtitle, type RemoteState } from '@/lib/useRemote';
 import { Button, EmptyState, Screen, Skeleton, SkeletonHeader, SkeletonList, sheet } from '@/ui/components';
 import { space } from '@/ui/tokens';
 
@@ -55,11 +55,7 @@ export function RemoteStatus({
     <Screen>
       <EmptyState
         title={`Couldn’t load this ${noun}`}
-        subtitle={
-          remote.state === 'server'
-            ? 'Something went wrong on our side. Try again in a moment.'
-            : 'Check your connection and try again.'
-        }
+        subtitle={loadErrorSubtitle(remote.state === 'server' ? 'server' : 'error')}
         action={<Button label="Try again" variant="secondary" onPress={onRetry} />}
       />
     </Screen>

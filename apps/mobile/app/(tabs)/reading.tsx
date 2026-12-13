@@ -44,6 +44,7 @@ import {
   Txt,
   sheet,
   BottomSheet,
+  SkeletonList,
 } from '@/ui/components';
 import { radius, space, useTheme } from '@/ui/tokens';
 import { Ionicons } from '@expo/vector-icons';
@@ -404,6 +405,7 @@ export default function ReadingScreen() {
   }
 
   // ---------------------------------------------------------------- AUTHENTICATED USER
+  const firstLoad = loading && reads.length === 0;
   return (
     <Screen>
       {/* Header with Segmented Navigation */}
@@ -449,10 +451,13 @@ export default function ReadingScreen() {
         }}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
       >
+        {/* Until this phone's reads are read (PRD §6.15 skeleton cards), not "Nothing on the go" (LA-04). */}
+        {firstLoad && <SkeletonList lead="cover" rows={3} style={{ paddingHorizontal: 0, paddingTop: 0 }} />}
+
         {/* ========================================================================= */}
         {/* SECTION 1: CURRENTLY READING (SL-52)                                      */}
         {/* ========================================================================= */}
-        {section === 'reading' && (
+        {!firstLoad && section === 'reading' && (
           <>
             {currentlyReading.length === 0 ? (
               <View style={{ gap: space[6], paddingTop: space[4] }}>
@@ -666,7 +671,7 @@ export default function ReadingScreen() {
         {/* ========================================================================= */}
         {/* SECTION 2: WANT TO READ QUEUE (SL-57)                                    */}
         {/* ========================================================================= */}
-        {section === 'want_to_read' && (
+        {!firstLoad && section === 'want_to_read' && (
           <View style={{ gap: space[4] }}>
             {/* Filter & Sort Strip */}
             <View style={[sheet.row, { justifyContent: 'space-between', flexWrap: 'wrap', rowGap: space[2] }]}>
@@ -854,7 +859,7 @@ export default function ReadingScreen() {
         {/* ========================================================================= */}
         {/* SECTION 3: DIARY (SL-70 preview / Finished books)                          */}
         {/* ========================================================================= */}
-        {section === 'diary' && (
+        {!firstLoad && section === 'diary' && (
           <DiaryView reads={reads} />
         )}
       </ScrollView>
