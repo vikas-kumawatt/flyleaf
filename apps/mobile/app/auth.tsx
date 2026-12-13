@@ -34,6 +34,7 @@ import { isDeviceAgeGated, recordDeviceAgeGate } from '@/lib/ageGate';
 import { loginErrorMessage, transientAuthError } from '@/lib/authErrors';
 import { RESTORED_MESSAGE, RESTORED_TITLE } from '@/lib/accountDeletion';
 import { createUsernameChecker, type UsernameStatus } from '@/lib/usernameCheck';
+import { ONBOARDING_STEPS, onboardingPath, startOnboarding } from '@/lib/onboarding';
 import { WelcomeCarousel } from '@/ui/WelcomeCarousel';
 import { Button, Card, Field, Screen, Txt, sheet } from '@/ui/components';
 import { space, radius, useTheme, fontFamilies } from '@/ui/tokens';
@@ -152,8 +153,9 @@ export default function AuthScreen() {
     setBusy(true);
     try {
       await signUp(email.trim(), username.trim().toLowerCase(), password, dob.trim());
-      // PRD §4.1: a new reader is offered people to follow (SO-52), skippable.
-      router.replace('/onboarding/follow' as any);
+      // PRD §4.1: onboarding, import first, every step skippable (LA-03).
+      startOnboarding();
+      router.replace(onboardingPath(ONBOARDING_STEPS[0]) as any);
     } catch (err: any) {
       if (err instanceof FlyleafApiError && err.code === 'username_taken') {
         setGeneralError('That username is already taken. Try another.');

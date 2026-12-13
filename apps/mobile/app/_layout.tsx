@@ -100,6 +100,9 @@ function Nav() {
         <Stack.Screen name="shelf/[id]/reorder" options={{ presentation: 'modal', headerShown: false }} />
         <Stack.Screen name="user/[id]" options={{ presentation: 'card', headerShown: false }} />
         <Stack.Screen name="onboarding/follow" options={{ presentation: 'card', headerShown: false, gestureEnabled: true }} />
+        {/* LA-03 onboarding steps; each moves on with router.replace, so there is no step to go back to. */}
+        <Stack.Screen name="onboarding/import" options={{ presentation: 'card', headerShown: false }} />
+        <Stack.Screen name="onboarding/current" options={{ presentation: 'card', headerShown: false }} />
         <Stack.Screen name="read/[id]/comments" options={{ presentation: 'card', headerShown: false }} />
         <Stack.Screen name="notifications" options={{ presentation: 'card', headerShown: false }} />
         <Stack.Screen name="u/[username]/shelves/[slug]" options={{ presentation: 'card', headerShown: false }} />

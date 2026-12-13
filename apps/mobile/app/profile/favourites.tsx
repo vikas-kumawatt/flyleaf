@@ -1,6 +1,9 @@
 // Favourites Picker Screen (SL-73, PRD §6.18, §6.39).
 //
 // 4 ordered slots, drag / reorder controls, catalog search, haptics.
+//
+// Also onboarding step 2 (LA-03, PRD §6.10) with ?flow=onboarding: Skip
+// instead of Cancel, Continue instead of Save, and both lead to the next step.
 
 import React, { useState, useEffect, useCallback } from 'react';
 import {
@@ -12,10 +15,12 @@ import {
   StyleSheet,
   Alert,
 } from 'react-native';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
 import { api, type ProfileFavourite, type Work } from '@/lib/api';
+import { track } from '@/lib/events';
+import { FLOW_PARAM, markStepSkipped, nextOnboardingPath } from '@/lib/onboarding';
 import {
   Button,
   Cover,
@@ -66,6 +71,15 @@ export default function FavouritesPickerScreen() {
   const c = useTheme();
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const { flow } = useLocalSearchParams<{ flow?: string }>();
+  const inOnboarding = flow === FLOW_PARAM;
+
+  // Leaving without saving: back to where it was opened, or on to the next step.
+  const leave = () => {
+    if (!inOnboarding) return router.back();
+    markStepSkipped('favourites');
+    router.replace(nextOnboardingPath('favourites') as any);
+  };
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -177,12 +191,19 @@ export default function FavouritesPickerScreen() {
 
   // Save favourites
   const handleSave = async () => {
+    // Continue with no books picked is a skip (PRD §6.10: enabled at 0).
+    if (inOnboarding && favourites.length === 0) return leave();
     try {
       setSaving(true);
       void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
       const favouriteWorkIds = favourites.map((f) => f.id);
       await api.updateProfile({ favouriteWorkIds });
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      if (inOnboarding) {
+        track('favourites_set', { count: favouriteWorkIds.length });
+        router.replace(nextOnboardingPath('favourites') as any);
+        return;
+      }
       router.back();
     } catch {
       Alert.alert('Error', 'Unable to save favourites. Please try again.');
@@ -208,15 +229,15 @@ export default function FavouritesPickerScreen() {
           <Pressable
             onPress={() => {
               void Haptics.selectionAsync();
-              router.back();
+              leave();
             }}
             accessibilityRole="button"
-            accessibilityLabel="Cancel"
+            accessibilityLabel={inOnboarding ? 'Skip' : 'Cancel'}
             hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
             style={{ minWidth: 44, minHeight: 44, justifyContent: 'center' }}
           >
             <Txt variant="body" color="muted">
-              Cancel
+              {inOnboarding ? 'Skip' : 'Cancel'}
             </Txt>
           </Pressable>
 
@@ -228,7 +249,7 @@ export default function FavouritesPickerScreen() {
             onPress={handleSave}
             disabled={saving}
             accessibilityRole="button"
-            accessibilityLabel="Save favourites"
+            accessibilityLabel={inOnboarding ? 'Continue' : 'Save favourites'}
             hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
             style={{ minWidth: 44, minHeight: 44, justifyContent: 'center', alignItems: 'flex-end' }}
           >
@@ -236,7 +257,7 @@ export default function FavouritesPickerScreen() {
               <ActivityIndicator size="small" color={c.muted} />
             ) : (
               <Txt variant="body" color="accent" style={{ fontWeight: '500' }}>
-                Save
+                {inOnboarding ? 'Continue' : 'Save'}
               </Txt>
             )}
           </Pressable>
