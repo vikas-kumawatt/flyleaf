@@ -125,6 +125,48 @@ def run(rm, compute, anchor_id, live):
     print("No host capacity. Only scheduled retries within the approved window are allowed.")
     return len(prior)+1 < 12
 
+def diagnose(rm, compute, plan_id, stack_id):
+    """Read access only. Never log a response body, identifier or exception text."""
+    check(plan_id.startswith("ocid1.ormjob.oc1.ap-mumbai-1."), "Check the Mumbai Plan OCID.")
+    calls = [
+        ("ListInstances", lambda: compute.list_instances(compartment_id=os.environ["OCI_TENANCY"],
+                                                          display_name=NAME, limit=1)),
+        ("GetJob", lambda: rm.get_job(plan_id)),
+        ("GetJobTfPlan", lambda: rm.get_job_tf_plan(plan_id, tf_plan_format="JSON")),
+        ("GetJobLogs", lambda: rm.get_job_logs(plan_id, limit=1)),
+    ]
+    def probe(name, call):
+        try:
+            response = call()
+            if name == "GetJobTfPlan":
+                response.data.close()
+            print(f"{name} HTTP {response.status}")
+            return response
+        except oci.exceptions.ServiceError as err:
+            if err.status not in (403, 404):
+                raise
+            code = err.code if err.code in ("NotAuthorizedOrNotFound", "NotAuthorized", "NotFound",
+                                             "Forbidden", "AuthorizationFailed") else "other"
+            print(f"{name} HTTP {err.status} {code}")
+            return None
+
+    passed = True
+    for name, call in calls:
+        result = probe(name, call)
+        if result is None:
+            passed = False
+        elif name == "GetJob":
+            actual = result.data.stack_id
+            check(not stack_id or stack_id == actual, "Plan and stack do not match.")
+            stack_id = actual
+
+    check(stack_id, "Stack checks skipped. Set OCI_STACK_ID for GetStack and ListJobs.")
+    check(stack_id.startswith("ocid1.ormstack.oc1.ap-mumbai-1."), "Check the Mumbai stack OCID.")
+    stack = probe("GetStack", lambda: rm.get_stack(stack_id))
+    jobs = probe("ListJobs", lambda: rm.list_jobs(stack_id=stack_id, limit=1))
+    check(passed and stack is not None and jobs is not None, "Read checks incomplete. No changes submitted.")
+    print("Read permissions checked. Run the regular manual check to validate the plan.")
+
 def main():
     config = {"user":os.environ["OCI_USER"], "tenancy":os.environ["OCI_TENANCY"],
               "region":REGION,"key_content":os.environ["OCI_KEY"],"fingerprint":os.environ["OCI_FINGERPRINT"]}
@@ -137,6 +179,10 @@ def main():
         check(os.environ.get(name, "").strip(), "Missing environment secret " + name)
     try:
         compute = oci.core.ComputeClient(config, retry_strategy=policy)
+        if event == "workflow_dispatch" and os.environ.get("DIAGNOSE") == "true":
+            rm = oci.resource_manager.ResourceManagerClient(config, retry_strategy=policy)
+            diagnose(rm, compute, plan_id, os.environ.get("OCI_STACK_ID", "").strip())
+            return
         if not plan_id:
             rows(compute.list_instances, compartment_id=config["tenancy"], display_name=NAME)
             print("Credential check passed. Only ListInstances was tested. Add OCI_PLAN_ID and run again to check the plan.")

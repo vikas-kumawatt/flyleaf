@@ -1,5 +1,6 @@
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
+import io
 from types import SimpleNamespace as NS
 import datetime as dt
 import json
@@ -84,6 +85,53 @@ class Test(unittest.TestCase):
                 f.main()
             self.assertEqual(str(stopped.exception),
                              f"Stopped. OCI HTTP 404 during {expected}. Check Jobs before retrying.")
+
+    def test_diagnostics_redact_failures_and_continue(self):
+        rm, compute = Mock(), Mock()
+        compute.list_instances.return_value = response([])
+        rm.get_job.side_effect = f.oci.exceptions.ServiceError(404, "NotAuthorizedOrNotFound", {}, "private")
+        rm.get_job_tf_plan.return_value = response(Mock())
+        rm.get_job_logs.side_effect = f.oci.exceptions.ServiceError(403, "private", {}, "private")
+        rm.get_stack.return_value = response(self.vm)
+        rm.list_jobs.return_value = response([])
+        with patch.dict(f.os.environ, OCI_TENANCY="root"), patch("sys.stdout", new_callable=io.StringIO) as log:
+            with self.assertRaises(SystemExit):
+                f.diagnose(rm, compute, self.anchor.id, "ocid1.ormstack.oc1.ap-mumbai-1.private")
+        self.assertIn("GetJob HTTP 404 NotAuthorizedOrNotFound", log.getvalue())
+        self.assertIn("ListJobs HTTP 200", log.getvalue())
+        self.assertNotIn("private", log.getvalue())
+        self.assertNotIn("ocid1", log.getvalue())
+        rm.get_job_tf_plan.return_value.data.close.assert_called_once()
+        rm.create_job.assert_not_called()
+
+    def test_diagnostics_use_returned_stack_or_stop_on_mismatch(self):
+        rm, compute = Mock(), Mock()
+        sid = "ocid1.ormstack.oc1.ap-mumbai-1.example"
+        rm.get_job.return_value = response(NS(stack_id=sid))
+        with patch.dict(f.os.environ, OCI_TENANCY="root"), patch("sys.stdout", new_callable=io.StringIO):
+            f.diagnose(rm, compute, self.anchor.id, "")
+            with self.assertRaises(SystemExit):
+                f.diagnose(rm, compute, self.anchor.id, sid + "other")
+        rm.get_stack.assert_called_once_with(sid)
+        rm.list_jobs.assert_called_once_with(stack_id=sid, limit=1)
+        rm.create_job.assert_not_called()
+
+    def test_diagnostics_stop_on_throttle(self):
+        rm, compute = Mock(), Mock()
+        compute.list_instances.side_effect = f.oci.exceptions.ServiceError(429, "TooManyRequests", {}, "")
+        with patch.dict(f.os.environ, OCI_TENANCY="root"), self.assertRaises(f.oci.exceptions.ServiceError):
+            f.diagnose(rm, compute, self.anchor.id, "")
+        self.assertEqual(rm.mock_calls, [])
+
+    def test_manual_diagnostics_do_not_run_provisioning(self):
+        env = dict(OCI_USER="user", OCI_TENANCY="root", OCI_KEY="test", OCI_FINGERPRINT="test",
+                   OCI_PLAN_ID=self.anchor.id, GITHUB_EVENT_NAME="workflow_dispatch", DIAGNOSE="true")
+        with patch.dict(f.os.environ, env), patch.object(f.oci.core, "ComputeClient"), \
+             patch.object(f.oci.resource_manager, "ResourceManagerClient"), \
+             patch.object(f, "diagnose") as diag, patch.object(f, "run") as run:
+            f.main()
+            diag.assert_called_once()
+            run.assert_not_called()
 
     def test_launch(self):
         self.assertFalse(self.execute())
