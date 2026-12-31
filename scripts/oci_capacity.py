@@ -164,6 +164,9 @@ def diagnose(rm, compute, plan_id, stack_id):
     check(stack_id.startswith("ocid1.ormstack.oc1.ap-mumbai-1."), "Check the Mumbai stack OCID.")
     stack = probe("GetStack", lambda: rm.get_stack(stack_id))
     jobs = probe("ListJobs", lambda: rm.list_jobs(stack_id=stack_id, limit=1))
+    if jobs is None and os.environ.get("COMPARE_JOB_FILTERS") == "true":
+        # A successful compartment lookup cannot replace the required stack check.
+        probe("ListJobsByCompartment", lambda: rm.list_jobs(compartment_id=os.environ["OCI_TENANCY"], limit=1))
     check(passed and stack is not None and jobs is not None, "Read checks incomplete. No changes submitted.")
     print("Read permissions checked. Run the regular manual check to validate the plan.")
 

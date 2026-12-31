@@ -12,6 +12,10 @@ on:
         description: Test read permissions independently without checking or applying a plan
         type: boolean
         default: false
+      compare_job_filters:
+        description: With diagnose, compare ListJobs by stack and root compartment if the stack lookup fails
+        type: boolean
+        default: false
   schedule:
     - cron: '17,47 * * * *'
 permissions: {}
@@ -55,6 +59,7 @@ jobs:
           python -m pip install --require-hashes --only-binary=:all: -r scripts/oci.txt
       - id: oci
         env:
+          COMPARE_JOB_FILTERS: ${{ github.event_name == 'workflow_dispatch' && inputs.diagnose && inputs.compare_job_filters }}
           DIAGNOSE: ${{ github.event_name == 'workflow_dispatch' && inputs.diagnose }}
           OCI_STACK_ID: ${{ github.event_name == 'workflow_dispatch' && inputs.diagnose && secrets.OCI_STACK_ID || '' }}
           OCI_PLAN_ID: ${{ secrets.OCI_PLAN_ID }}

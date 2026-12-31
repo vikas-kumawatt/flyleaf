@@ -116,6 +116,24 @@ class Test(unittest.TestCase):
         rm.list_jobs.assert_called_once_with(stack_id=sid, limit=1)
         rm.create_job.assert_not_called()
 
+    def test_compartment_comparison_is_optional_and_cannot_pass_stack_check(self):
+        sid = "ocid1.ormstack.oc1.ap-mumbai-1.example"
+        for flag in ("false", "true"):
+            rm, compute = Mock(), Mock()
+            rm.get_job.return_value = response(NS(stack_id=sid))
+            rm.list_jobs.side_effect = [f.oci.exceptions.ServiceError(404, "NotFound", {}, "private"),
+                                        response(["private"])]
+            with patch.dict(f.os.environ, OCI_TENANCY="root", COMPARE_JOB_FILTERS=flag), \
+                 patch("sys.stdout", new_callable=io.StringIO) as log, self.assertRaises(SystemExit):
+                f.diagnose(rm, compute, self.anchor.id, sid)
+            self.assertNotIn("private", log.getvalue())
+            if flag == "true":
+                rm.list_jobs.assert_called_with(compartment_id="root", limit=1)
+                self.assertIn("ListJobsByCompartment HTTP 200", log.getvalue())
+            else:
+                rm.list_jobs.assert_called_once_with(stack_id=sid, limit=1)
+            rm.create_job.assert_not_called()
+
     def test_diagnostics_stop_on_throttle(self):
         rm, compute = Mock(), Mock()
         compute.list_instances.side_effect = f.oci.exceptions.ServiceError(429, "TooManyRequests", {}, "")
