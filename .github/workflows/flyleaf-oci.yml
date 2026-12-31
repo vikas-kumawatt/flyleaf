@@ -7,6 +7,11 @@ on:
       - scripts/oci_capacity.py
       - scripts/test_oci_capacity.py
   workflow_dispatch:
+    inputs:
+      diagnose:
+        description: Test read permissions independently without checking or applying a plan
+        type: boolean
+        default: false
   schedule:
     - cron: '17,47 * * * *'
 permissions: {}
@@ -50,6 +55,8 @@ jobs:
           python -m pip install --require-hashes --only-binary=:all: -r scripts/oci.txt
       - id: oci
         env:
+          DIAGNOSE: ${{ github.event_name == 'workflow_dispatch' && inputs.diagnose }}
+          OCI_STACK_ID: ${{ github.event_name == 'workflow_dispatch' && inputs.diagnose && secrets.OCI_STACK_ID || '' }}
           OCI_PLAN_ID: ${{ secrets.OCI_PLAN_ID }}
           OCI_USER: ${{ secrets.OCI_USER }}
           OCI_TENANCY: ${{ secrets.OCI_TENANCY }}
