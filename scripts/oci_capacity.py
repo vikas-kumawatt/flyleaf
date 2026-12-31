@@ -9,6 +9,15 @@ from oci.resource_manager import models
 NAME = "flyleaf-production"
 REGION = "ap-mumbai-1"
 LABEL = "Flyleaf capacity "
+OPERATIONS = {
+    "get_job": "GetJob",
+    "get_stack": "GetStack",
+    "list_instances": "ListInstances",
+    "list_jobs": "ListJobs",
+    "get_job_tf_plan": "GetJobTfPlan",
+    "get_job_logs": "GetJobLogs",
+    "create_job": "CreateJob",
+}
 NOW = lambda: dt.datetime.now(dt.timezone.utc)
 
 def check(condition, message):
@@ -135,7 +144,9 @@ def main():
         again = run(oci.resource_manager.ResourceManagerClient(config,retry_strategy=policy),
                     compute, plan_id, live)
     except oci.exceptions.ServiceError as err:
-        raise SystemExit("Stopped. OCI HTTP {}. Check Jobs before retrying.".format(err.status)) from None
+        # Raw SDK errors can contain resource IDs and request details.
+        operation = OPERATIONS.get(err.operation_name, "unknown operation")
+        raise SystemExit(f"Stopped. OCI HTTP {err.status} during {operation}. Check Jobs before retrying.") from None
     except Exception:
         raise SystemExit("Stopped. Verify credentials, plan format and OCI job status.") from None
     if again and live:
