@@ -70,6 +70,21 @@ class Test(unittest.TestCase):
                 f.main()
             listing.assert_called_once_with(self.list_instances, compartment_id="root", display_name=f.NAME)
             rm.assert_not_called()
+    def test_service_error_shows_only_known_operation_and_status(self):
+        env = dict(OCI_USER="user", OCI_TENANCY="root", OCI_KEY="test", OCI_FINGERPRINT="test",
+                   OCI_PLAN_ID=self.anchor.id, GITHUB_EVENT_NAME="workflow_dispatch")
+        for op, expected in [("get_job", "GetJob"), ("get_stack", "GetStack"),
+                             ("get_job_tf_plan", "GetJobTfPlan"), ("private", "unknown operation")]:
+            err = f.oci.exceptions.ServiceError(404, "private", {}, "private", operation_name=op,
+                                                request_endpoint="private")
+            with self.subTest(op=op), patch.dict(f.os.environ, env), \
+                 patch.object(f.oci.core, "ComputeClient", return_value=self), \
+                 patch.object(f.oci.resource_manager, "ResourceManagerClient", return_value=self), \
+                 patch.object(self, "get_job", side_effect=err), self.assertRaises(SystemExit) as stopped:
+                f.main()
+            self.assertEqual(str(stopped.exception),
+                             f"Stopped. OCI HTTP 404 during {expected}. Check Jobs before retrying.")
+
     def test_launch(self):
         self.assertFalse(self.execute())
         self.assertEqual(len(self.jobs),2)
